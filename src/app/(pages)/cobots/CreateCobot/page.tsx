@@ -1,7 +1,7 @@
 "use client";
 
-import { useState } from "react";
-import { useRouter } from "next/navigation"; // Changed from next/router to next/navigation
+import { useState, useEffect } from "react";
+import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { ArrowLeft, Save } from "lucide-react";
 import axios from "axios";
@@ -16,6 +16,15 @@ const CreateCobot = () => {
     reference: true,
     ipAddress: true,
   });
+
+  // Check if user is authenticated when component loads
+  useEffect(() => {
+    const token = localStorage.getItem("access_token");
+    if (!token) {
+      // Redirect to login page if no token is found
+      router.push("/auth/login");
+    }
+  }, [router]);
 
   const validateForm = () => {
     const newValidation = {
@@ -38,14 +47,48 @@ const CreateCobot = () => {
     setError(null);
 
     try {
-      await axios.post("http://localhost:3000/cobots", {
-        reference,
-        ipAddress,
-      });
+      // Get token from localStorage
+      const token = localStorage.getItem("access_token");
 
-      router.push("/"); // This still works the same way with next/navigation
-    } catch (err) {
-      const errorMessage = "Failed to create cobot. Please try again.";
+      if (!token) {
+        setError("You must be logged in to create a cobot.");
+        setLoading(false);
+        return;
+      }
+
+      // Include the token in the request headers
+      await axios.post(
+        "http://localhost:3000/cobots",
+        {
+          reference,
+          ipAddress,
+        },
+        {
+          headers: {
+            Authorization: `Bearer ${token}`,
+          },
+        }
+      );
+
+      router.push("/");
+    } catch (err: any) {
+      // More detailed error handling
+      let errorMessage = "Failed to create cobot. Please try again.";
+
+      if (err.response) {
+        // The request was made and the server responded with a status code
+        // that falls out of the range of 2xx
+        console.error("Error response:", err.response.data);
+        errorMessage = err.response.data.message || errorMessage;
+
+        // If unauthorized (401), redirect to login
+        if (err.response.status === 401) {
+          localStorage.removeItem("access_token");
+          router.push("/auth/login");
+          return;
+        }
+      }
+
       setError(errorMessage);
       console.error("Error creating cobot:", err);
     } finally {
@@ -57,7 +100,7 @@ const CreateCobot = () => {
     <>
       <main className="container mx-auto px-4 py-8 max-w-3xl">
         <Link
-          href="/cobots"
+          href="/"
           className="inline-flex items-center text-teal-600 hover:text-teal-800 mb-6 group"
         >
           <ArrowLeft
@@ -171,7 +214,7 @@ const CreateCobot = () => {
 
             <div className="flex justify-end pt-4">
               <Link
-                href="/"
+                href="/cobots"
                 className="px-4 py-2 border border-gray-300 text-gray-700 rounded-lg mr-4 hover:bg-gray-50 transition-colors"
               >
                 Cancel

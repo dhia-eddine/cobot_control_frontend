@@ -1,9 +1,11 @@
 "use client";
 import React, { useState } from "react";
-import pfa_logo from "../public/pfa_logo_3.png"; // Adjust the path based on your Next.js public directory structure
+import { useRouter } from "next/navigation";
+import pfa_logo from "../public/pfa_logo_3.png";
 import "../../../globals.css";
 
 const LoginPage = () => {
+  const router = useRouter();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
@@ -12,7 +14,6 @@ const LoginPage = () => {
     e.preventDefault();
 
     try {
-      // Send POST request to backend for authentication
       const response = await fetch(`http://localhost:3000/auth/sign-in`, {
         method: "POST",
         headers: {
@@ -24,13 +25,11 @@ const LoginPage = () => {
       if (response.ok) {
         const data = await response.json();
         const { access_token } = data;
-
-        // Store the access token in local storage
         localStorage.setItem("access_token", access_token);
+        router.push("/cobots");
       } else {
-        // Handle authentication failure
         const data = await response.json();
-        setError(data.message); // Assuming the error message is provided in the response
+        setError(data.message);
       }
     } catch (error) {
       console.error("Error during authentication:", error);
