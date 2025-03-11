@@ -1,12 +1,12 @@
 import { Icon } from "@iconify/react";
 
-import { SideNavItem } from "./types";
+import { SideNavItem } from "./app/types";
 
 export const SIDENAV_ITEMS: SideNavItem[] = [
   {
-    title: "Home",
+    title: "Cobots",
     path: "/cobots",
-    icon: <Icon icon="lucide:home" width="24" height="24" />,
+    icon: <Icon icon="bi:robot" width="24" height="24" />,
   },
   {
     title: "Projects",

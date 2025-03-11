@@ -6,7 +6,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 
 import { SIDENAV_ITEMS } from "@/constants";
-import { SideNavItem } from "@/types";
+import { SideNavItem } from "@/app/types";
 import { Icon } from "@iconify/react";
 
 const SideNav = () => {
