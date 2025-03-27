@@ -7,6 +7,7 @@ import { useSelectedLayoutSegment } from "next/navigation";
 
 import useScroll from "@/hooks/use-scroll";
 import { cn } from "@/lib/utils";
+import logo from "@/lib/images/logo.jpg";
 
 const Header = () => {
   const scrolled = useScroll(5);
@@ -28,8 +29,7 @@ const Header = () => {
             href="/"
             className="flex flex-row space-x-3 items-center justify-center md:hidden"
           >
-            <span className="h-7 w-7 bg-zinc-300 rounded-lg" />
-            <span className="font-bold text-xl flex ">Logo</span>
+            <img src={logo.src} alt="PFE Logo" className="w-full h-auto" />
           </Link>
         </div>
 
