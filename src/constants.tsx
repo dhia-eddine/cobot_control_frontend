@@ -4,6 +4,11 @@ import { SideNavItem } from "./app/types";
 
 export const SIDENAV_ITEMS: SideNavItem[] = [
   {
+    title: "Users",
+    path: "/userManagement",
+    icon: <Icon icon="lucide:user" width="24" height="24" />,
+  },
+  {
     title: "Cobots",
     path: "/cobots",
     icon: <Icon icon="bi:robot" width="24" height="24" />,
@@ -19,11 +24,7 @@ export const SIDENAV_ITEMS: SideNavItem[] = [
       { title: "Graphic Design", path: "/projects/graphic-design" },
     ],
   },
-  {
-    title: "Messages",
-    path: "/messages",
-    icon: <Icon icon="lucide:mail" width="24" height="24" />,
-  },
+
   {
     title: "Settings",
     path: "/settings",

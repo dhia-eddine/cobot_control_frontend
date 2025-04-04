@@ -6,18 +6,13 @@ import { PlusCircle, Trash2, Edit, Search } from "lucide-react";
 import axios from "axios";
 import { useRouter } from "next/navigation";
 import "../../globals.css";
+import CreateUserModal from "@/components/users/CreateUserModal";
+import EditUserModal from "@/components/users/EditUserModal";
 
 interface User {
   id: number;
   name: string;
   email: string;
-  role: "admin" | "operator";
-}
-
-interface CreateUserDto {
-  name: string;
-  email: string;
-  password: string;
   role: "admin" | "operator";
 }
 
@@ -31,16 +26,7 @@ const UserManagement = () => {
   const [editModalOpen, setEditModalOpen] = useState<boolean>(false);
   const [currentUser, setCurrentUser] = useState<User | null>(null);
 
-  // Form states
-  const [formData, setFormData] = useState<CreateUserDto>({
-    name: "",
-    email: "",
-    password: "",
-    role: "operator",
-  });
-
   useEffect(() => {
-    // Check if user has token and fetch users
     const token = localStorage.getItem("access_token");
     if (!token) {
       router.push("/login");
@@ -63,7 +49,6 @@ const UserManagement = () => {
     } catch (err) {
       const errorResponse = (err as any)?.response;
 
-      // If 403 Forbidden, the user likely doesn't have admin rights
       if (errorResponse?.status === 403) {
         router.push("/dashboard");
         return;
@@ -92,171 +77,13 @@ const UserManagement = () => {
     }
   };
 
-  const handleCreateUser = async () => {
-    try {
-      setError(null);
-
-      // Determine the correct endpoint based on the user role
-      const endpoint =
-        formData.role === "admin"
-          ? "http://localhost:3000/auth/admin/sign-up"
-          : "http://localhost:3000/auth/sign-up";
-
-      // Create the user using the correct endpoint
-      const response = await axios.post(
-        endpoint,
-        {
-          name: formData.name,
-          email: formData.email,
-          password: formData.password,
-        },
-        {
-          headers: {
-            Authorization: `Bearer ${localStorage.getItem("access_token")}`,
-          },
-        }
-      );
-
-      // Check if the response contains user data
-      if (!response.data || !response.data.id) {
-        throw new Error("User creation failed - invalid response data");
-      }
-
-      // Get the new user data
-      let newUser = response.data;
-
-      // If the role is admin, we need to update it after creation
-      if (formData.role === "admin") {
-        const updateResponse = await axios.post(
-          `http://localhost:3000/users/${newUser.id}/role`,
-          { role: "admin" },
-          {
-            headers: {
-              Authorization: `Bearer ${localStorage.getItem("access_token")}`,
-            },
-          }
-        );
-
-        // Update newUser with the response data that includes the updated role
-        newUser = updateResponse.data;
-      } else {
-        // Ensure the user data includes the role field
-        // Fetch the complete user data to ensure we have all fields
-        const userResponse = await axios.get(
-          `http://localhost:3000/users/${newUser.id}`,
-          {
-            headers: {
-              Authorization: `Bearer ${localStorage.getItem("access_token")}`,
-            },
-          }
-        );
-
-        newUser = userResponse.data;
-      }
-
-      // Add the new user to the list
-      setUsers([...users, newUser]);
-      setCreateModalOpen(false);
-      resetForm();
-
-      // Refresh the user list to ensure data consistency
-      fetchUsers();
-    } catch (err) {
-      const errorMessage =
-        (err as any)?.response?.data?.message ||
-        (err as Error).message ||
-        "Failed to create user. Please try again.";
-
-      setError(errorMessage);
-      console.error("Error creating user:", err);
-    }
-  };
-
-  const handleUpdateUser = async () => {
-    if (!currentUser) return;
-
-    try {
-      setError(null);
-
-      // Update user basic details
-      const updateData = {
-        name: formData.name,
-        email: formData.email,
-        ...(formData.password ? { password: formData.password } : {}),
-      };
-
-      const response = await axios.post(
-        `http://localhost:3000/users/${currentUser.id}`,
-        updateData,
-        {
-          headers: {
-            Authorization: `Bearer ${localStorage.getItem("access_token")}`,
-          },
-        }
-      );
-
-      let updatedUser = response.data;
-
-      // Update role if changed
-      if (formData.role !== currentUser.role) {
-        const roleResponse = await axios.post(
-          `http://localhost:3000/users/${currentUser.id}/role`,
-          { role: formData.role },
-          {
-            headers: {
-              Authorization: `Bearer ${localStorage.getItem("access_token")}`,
-            },
-          }
-        );
-        updatedUser = roleResponse.data;
-      }
-
-      // Update the users array
-      setUsers(
-        users.map((user) => (user.id === currentUser.id ? updatedUser : user))
-      );
-
-      setEditModalOpen(false);
-      resetForm();
-    } catch (err) {
-      const errorMessage =
-        (err as any)?.response?.data?.message ||
-        "Failed to update user. Please try again.";
-
-      setError(errorMessage);
-      console.error("Error updating user:", err);
-    }
-  };
-
   const openEditModal = (user: User) => {
     setCurrentUser(user);
-    setFormData({
-      name: user.name,
-      email: user.email,
-      password: "",
-      role: user.role,
-    });
     setEditModalOpen(true);
   };
 
   const resetForm = () => {
-    setFormData({
-      name: "",
-      email: "",
-      password: "",
-      role: "operator",
-    });
     setCurrentUser(null);
-  };
-
-  const handleInputChange = (
-    e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>
-  ) => {
-    const { name, value } = e.target;
-    setFormData({
-      ...formData,
-      [name]: value,
-    });
   };
 
   const filteredUsers = users.filter(
@@ -418,157 +245,24 @@ const UserManagement = () => {
           </div>
         )}
 
-        {/* Create User Modal */}
-        {createModalOpen && (
-          <div className="fixed inset-0 bg-gray-600 bg-opacity-50 flex items-center justify-center z-50 p-4">
-            <div className="bg-white rounded-lg shadow-xl p-4 md:p-6 w-full max-w-md max-h-[90vh] overflow-y-auto">
-              <h2 className="text-xl md:text-2xl font-bold mb-4 md:mb-6 text-gray-800">
-                Add New User
-              </h2>
-              <div className="space-y-4">
-                <div>
-                  <label className="block text-gray-700 mb-1 md:mb-2 text-sm md:text-base">
-                    Username
-                  </label>
-                  <input
-                    type="text"
-                    name="name"
-                    value={formData.name}
-                    onChange={handleInputChange}
-                    className="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-teal-500 text-sm md:text-base"
-                    required
-                  />
-                </div>
-                <div>
-                  <label className="block text-gray-700 mb-1 md:mb-2 text-sm md:text-base">
-                    Email
-                  </label>
-                  <input
-                    type="email"
-                    name="email"
-                    value={formData.email}
-                    onChange={handleInputChange}
-                    className="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-teal-500 text-sm md:text-base"
-                    required
-                  />
-                </div>
-                <div>
-                  <label className="block text-gray-700 mb-1 md:mb-2 text-sm md:text-base">
-                    Password
-                  </label>
-                  <input
-                    type="password"
-                    name="password"
-                    value={formData.password}
-                    onChange={handleInputChange}
-                    className="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-teal-500 text-sm md:text-base"
-                    required
-                  />
-                </div>
-                <div>
-                  <label className="block text-gray-700 mb-1 md:mb-2 text-sm md:text-base">
-                    User Type
-                  </label>
-                  <select
-                    name="role"
-                    value={formData.role}
-                    onChange={handleInputChange}
-                    className="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-teal-500 text-sm md:text-base"
-                  >
-                    <option value="admin">Admin</option>
-                    <option value="operator">Operator</option>
-                  </select>
-                </div>
-              </div>
-              <div className="flex justify-end gap-3 mt-6">
-                <button
-                  onClick={() => {
-                    setCreateModalOpen(false);
-                    resetForm();
-                  }}
-                  className="px-3 py-2 border border-gray-300 rounded-md text-gray-700 hover:bg-gray-100 transition-colors text-sm md:text-base"
-                >
-                  Cancel
-                </button>
-                <button
-                  onClick={handleCreateUser}
-                  className="px-3 py-2 bg-teal-500 rounded-md text-white hover:bg-teal-600 transition-colors text-sm md:text-base"
-                >
-                  Add User
-                </button>
-              </div>
-            </div>
-          </div>
-        )}
+        <CreateUserModal
+          isOpen={createModalOpen}
+          onClose={() => {
+            setCreateModalOpen(false);
+            resetForm();
+          }}
+          onUserCreated={fetchUsers}
+        />
 
-        {/* Edit User Modal */}
-        {editModalOpen && (
-          <div className="fixed inset-0 bg-gray-600 bg-opacity-50 flex items-center justify-center z-50 p-4">
-            <div className="bg-white rounded-lg shadow-xl p-4 md:p-6 w-full max-w-md max-h-[90vh] overflow-y-auto">
-              <h2 className="text-xl md:text-2xl font-bold mb-4 md:mb-6 text-gray-800">
-                Edit User
-              </h2>
-              <div className="space-y-4">
-                <div>
-                  <label className="block text-gray-700 mb-1 md:mb-2 text-sm md:text-base">
-                    Email
-                  </label>
-                  <input
-                    type="email"
-                    name="email"
-                    value={formData.email}
-                    onChange={handleInputChange}
-                    className="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-teal-500 text-sm md:text-base"
-                    required
-                  />
-                </div>
-                <div>
-                  <label className="block text-gray-700 mb-1 md:mb-2 text-sm md:text-base">
-                    Password (Leave empty to keep current)
-                  </label>
-                  <input
-                    type="password"
-                    name="password"
-                    value={formData.password}
-                    onChange={handleInputChange}
-                    className="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-teal-500 text-sm md:text-base"
-                  />
-                </div>
-                <div>
-                  <label className="block text-gray-700 mb-1 md:mb-2 text-sm md:text-base">
-                    User Type
-                  </label>
-                  <select
-                    name="role"
-                    value={formData.role}
-                    onChange={handleInputChange}
-                    className="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-teal-500 text-sm md:text-base"
-                  >
-                    <option value="admin">Admin</option>
-                    <option value="operator">Operator</option>
-                  </select>
-                </div>
-              </div>
-              <div className="flex justify-end gap-3 mt-6">
-                <button
-                  onClick={() => {
-                    setEditModalOpen(false);
-                    resetForm();
-                  }}
-                  className="px-3 py-2 border border-gray-300 rounded-md text-gray-700 hover:bg-gray-100 transition-colors text-sm md:text-base"
-                >
-                  Cancel
-                </button>
-                <button
-                  onClick={handleUpdateUser}
-                  className="px-3 py-2 bg-teal-500 rounded-md text-white hover:bg-teal-600 transition-colors text-sm md:text-base"
-                >
-                  Update User
-                </button>
-              </div>
-            </div>
-          </div>
-        )}
+        <EditUserModal
+          isOpen={editModalOpen}
+          onClose={() => {
+            setEditModalOpen(false);
+            resetForm();
+          }}
+          currentUser={currentUser}
+          onUserUpdated={fetchUsers}
+        />
       </div>
     </UsersManagementLayout>
   );
