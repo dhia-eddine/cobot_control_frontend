@@ -96,9 +96,15 @@ const UserManagement = () => {
     try {
       setError(null);
 
-      // First create the user using the correct endpoint
+      // Determine the correct endpoint based on the user role
+      const endpoint =
+        formData.role === "admin"
+          ? "http://localhost:3000/auth/admin/sign-up"
+          : "http://localhost:3000/auth/sign-up";
+
+      // Create the user using the correct endpoint
       const response = await axios.post(
-        "http://localhost:3000/auth/sign-up",
+        endpoint,
         {
           name: formData.name,
           email: formData.email,
@@ -121,7 +127,7 @@ const UserManagement = () => {
 
       // If the role is admin, we need to update it after creation
       if (formData.role === "admin") {
-        const updateResponse = await axios.patch(
+        const updateResponse = await axios.post(
           `http://localhost:3000/users/${newUser.id}/role`,
           { role: "admin" },
           {
@@ -179,7 +185,7 @@ const UserManagement = () => {
         ...(formData.password ? { password: formData.password } : {}),
       };
 
-      const response = await axios.patch(
+      const response = await axios.post(
         `http://localhost:3000/users/${currentUser.id}`,
         updateData,
         {
@@ -193,7 +199,7 @@ const UserManagement = () => {
 
       // Update role if changed
       if (formData.role !== currentUser.role) {
-        const roleResponse = await axios.patch(
+        const roleResponse = await axios.post(
           `http://localhost:3000/users/${currentUser.id}/role`,
           { role: formData.role },
           {
@@ -503,19 +509,6 @@ const UserManagement = () => {
                 Edit User
               </h2>
               <div className="space-y-4">
-                <div>
-                  <label className="block text-gray-700 mb-1 md:mb-2 text-sm md:text-base">
-                    Username
-                  </label>
-                  <input
-                    type="text"
-                    name="name"
-                    value={formData.name}
-                    onChange={handleInputChange}
-                    className="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-teal-500 text-sm md:text-base"
-                    required
-                  />
-                </div>
                 <div>
                   <label className="block text-gray-700 mb-1 md:mb-2 text-sm md:text-base">
                     Email
