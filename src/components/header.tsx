@@ -29,7 +29,11 @@ const Header = () => {
             href="/"
             className="flex flex-row space-x-3 items-center justify-center md:hidden"
           >
-            <img src={logo.src} alt="PFE Logo" className="w-full h-auto" />
+            <img
+              src={logo.src}
+              alt="PFE Logo"
+              className="h-10 w-auto object-contain"
+            />
           </Link>
         </div>
 

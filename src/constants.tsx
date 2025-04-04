@@ -1,13 +1,8 @@
 import { Icon } from "@iconify/react";
-
 import { SideNavItem } from "./app/types";
 
-export const SIDENAV_ITEMS: SideNavItem[] = [
-  {
-    title: "Users",
-    path: "/userManagement",
-    icon: <Icon icon="lucide:user" width="24" height="24" />,
-  },
+// The base navigation items without the conditional Users item
+export const BASE_SIDENAV_ITEMS: SideNavItem[] = [
   {
     title: "Cobots",
     path: "/cobots",
@@ -24,7 +19,6 @@ export const SIDENAV_ITEMS: SideNavItem[] = [
       { title: "Graphic Design", path: "/projects/graphic-design" },
     ],
   },
-
   {
     title: "Settings",
     path: "/settings",
@@ -41,3 +35,10 @@ export const SIDENAV_ITEMS: SideNavItem[] = [
     icon: <Icon icon="lucide:help-circle" width="24" height="24" />,
   },
 ];
+
+// Users navigation item to be conditionally added
+export const USERS_NAV_ITEM: SideNavItem = {
+  title: "Users",
+  path: "/userManagement",
+  icon: <Icon icon="lucide:user" width="24" height="24" />,
+};

@@ -5,10 +5,11 @@ import React, { ReactNode, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 
-import { SIDENAV_ITEMS } from "@/constants";
+import { BASE_SIDENAV_ITEMS, USERS_NAV_ITEM } from "@/constants";
 import { SideNavItem } from "@/app/types";
 import { Icon } from "@iconify/react";
 import { motion, useCycle } from "framer-motion";
+import { useAuth } from "@/hooks/use-auth";
 
 type MenuItemWithSubMenuProps = {
   item: SideNavItem;
@@ -39,6 +40,17 @@ const HeaderMobile = () => {
   const containerRef = useRef(null);
   const { height } = useDimensions(containerRef);
   const [isOpen, toggleOpen] = useCycle(false, true);
+  const { isAdmin, isLoading } = useAuth();
+  const SIDENAV_ITEMS = React.useMemo(() => {
+    if (isLoading) return BASE_SIDENAV_ITEMS; // Use base items while loading
+
+    if (isAdmin) {
+      // Insert Users as the first item
+      return [USERS_NAV_ITEM, ...BASE_SIDENAV_ITEMS];
+    }
+
+    return BASE_SIDENAV_ITEMS;
+  }, [isAdmin, isLoading]);
 
   return (
     <motion.nav
