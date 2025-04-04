@@ -1,17 +1,48 @@
 "use client";
 
-import React from "react";
-
+import React, { useState, useRef, useEffect } from "react";
 import Link from "next/link";
-import { useSelectedLayoutSegment } from "next/navigation";
-
+import { useSelectedLayoutSegment, useRouter } from "next/navigation";
 import useScroll from "@/hooks/use-scroll";
 import { cn } from "@/lib/utils";
 import logo from "@/lib/images/logo.jpg";
+import { LogOut, User, Settings } from "lucide-react";
 
 const Header = () => {
   const scrolled = useScroll(5);
   const selectedLayout = useSelectedLayoutSegment();
+  const [dropdownOpen, setDropdownOpen] = useState(false);
+  const dropdownRef = useRef<HTMLDivElement>(null);
+  const router = useRouter();
+
+  // Get user initials from the current user
+  const userInitials = "DM"; // Initials for dhia-eddine
+
+  // Handle click outside to close dropdown
+  useEffect(() => {
+    const handleClickOutside = (event: MouseEvent) => {
+      if (
+        dropdownRef.current &&
+        !dropdownRef.current.contains(event.target as Node)
+      ) {
+        setDropdownOpen(false);
+      }
+    };
+
+    document.addEventListener("mousedown", handleClickOutside);
+    return () => {
+      document.removeEventListener("mousedown", handleClickOutside);
+    };
+  }, []);
+
+  // Handle sign out
+  const handleSignOut = () => {
+    // Remove access token from localStorage
+    localStorage.removeItem("access_token");
+
+    // Redirect to login page
+    router.push("/singin");
+  };
 
   return (
     <div
@@ -37,10 +68,46 @@ const Header = () => {
           </Link>
         </div>
 
-        <div className="hidden md:block">
-          <div className="h-8 w-8 rounded-full bg-zinc-300 flex items-center justify-center text-center">
-            <span className="font-semibold text-sm">DM</span>
-          </div>
+        <div className="relative hidden md:block" ref={dropdownRef}>
+          <button
+            onClick={() => setDropdownOpen(!dropdownOpen)}
+            className="h-8 w-8 rounded-full bg-teal-500 text-white flex items-center justify-center text-center hover:bg-teal-600 transition-colors focus:outline-none focus:ring-2 focus:ring-teal-300"
+          >
+            <span className="font-semibold text-sm">{userInitials}</span>
+          </button>
+
+          {/* Dropdown Menu */}
+          {dropdownOpen && (
+            <div className="absolute right-0 mt-2 w-48 bg-white rounded-md shadow-lg py-1 ring-1 ring-black ring-opacity-5 z-50">
+              <Link
+                href="/settings/account"
+                className="flex items-center px-4 py-2 text-sm text-gray-700 hover:bg-gray-100"
+                onClick={() => setDropdownOpen(false)}
+              >
+                <User size={16} className="mr-2" />
+                Your Profile
+              </Link>
+
+              <Link
+                href="/settings"
+                className="flex items-center px-4 py-2 text-sm text-gray-700 hover:bg-gray-100"
+                onClick={() => setDropdownOpen(false)}
+              >
+                <Settings size={16} className="mr-2" />
+                Settings
+              </Link>
+
+              <div className="border-t border-gray-100 my-1"></div>
+
+              <button
+                onClick={handleSignOut}
+                className="flex w-full items-center px-4 py-2 text-sm text-red-600 hover:bg-gray-100"
+              >
+                <LogOut size={16} className="mr-2" />
+                Sign out
+              </button>
+            </div>
+          )}
         </div>
       </div>
     </div>

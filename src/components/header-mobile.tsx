@@ -1,15 +1,14 @@
 "use client";
 
 import React, { ReactNode, useEffect, useRef, useState } from "react";
-
 import Link from "next/link";
-import { usePathname } from "next/navigation";
-
+import { usePathname, useRouter } from "next/navigation";
 import { BASE_SIDENAV_ITEMS, USERS_NAV_ITEM } from "@/constants";
 import { SideNavItem } from "@/app/types";
 import { Icon } from "@iconify/react";
 import { motion, useCycle } from "framer-motion";
 import { useAuth } from "@/hooks/use-auth";
+import { LogOut } from "lucide-react";
 
 type MenuItemWithSubMenuProps = {
   item: SideNavItem;
@@ -37,6 +36,7 @@ const sidebar = {
 
 const HeaderMobile = () => {
   const pathname = usePathname();
+  const router = useRouter();
   const containerRef = useRef(null);
   const { height } = useDimensions(containerRef);
   const [isOpen, toggleOpen] = useCycle(false, true);
@@ -51,6 +51,16 @@ const HeaderMobile = () => {
 
     return BASE_SIDENAV_ITEMS;
   }, [isAdmin, isLoading]);
+
+  // Handle sign out
+  const handleSignOut = () => {
+    // Remove access token from localStorage
+    localStorage.removeItem("access_token");
+    // Close the menu
+    toggleOpen();
+    // Redirect to login page
+    router.push("/singin");
+  };
 
   return (
     <motion.nav
@@ -71,8 +81,6 @@ const HeaderMobile = () => {
         className="absolute grid w-full gap-3 px-10 py-16 max-h-screen overflow-y-auto"
       >
         {SIDENAV_ITEMS.map((item, idx) => {
-          const isLastItem = idx === SIDENAV_ITEMS.length - 1; // Check if it's the last item
-
           return (
             <div key={idx}>
               {item.submenu ? (
@@ -90,13 +98,21 @@ const HeaderMobile = () => {
                   </Link>
                 </MenuItem>
               )}
-
-              {!isLastItem && (
-                <MenuItem className="my-3 h-px w-full bg-gray-300" />
-              )}
+              <MenuItem className="my-3 h-px w-full bg-gray-300" />
             </div>
           );
         })}
+
+        {/* Sign Out Button */}
+        <MenuItem>
+          <button
+            onClick={handleSignOut}
+            className="flex items-center w-full text-2xl text-red-600"
+          >
+            <LogOut className="mr-2" size={20} />
+            <span>Sign out</span>
+          </button>
+        </MenuItem>
       </motion.ul>
       <MenuToggle toggle={toggleOpen} />
     </motion.nav>
