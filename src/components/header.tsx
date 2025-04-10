@@ -41,7 +41,7 @@ const Header = () => {
     localStorage.removeItem("access_token");
 
     // Redirect to login page
-    router.push("/singin");
+    router.push("/signin");
   };
 
   return (
