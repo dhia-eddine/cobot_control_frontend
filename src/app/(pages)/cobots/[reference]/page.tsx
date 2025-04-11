@@ -217,13 +217,13 @@ const CobotDetails = () => {
 
   return (
     <main className="container mx-auto px-4 py-8 max-w-6xl">
-      <div className="flex justify-between items-center mb-8">
-        <h1 className="text-3xl font-bold text-gray-800">
+      <div className="flex flex-col sm:flex-row sm:justify-between sm:items-center gap-4 mb-8 px-4 sm:px-6 md:px-8">
+        <h1 className="text-2xl sm:text-3xl font-bold text-gray-800">
           {cobotReference} Control
         </h1>
         <Link
           href="/cobots"
-          className="bg-gray-500 hover:bg-gray-600 text-white px-4 py-2 rounded-lg transition-colors"
+          className="bg-gray-500 hover:bg-gray-600 text-white px-4 py-2 rounded-lg text-sm sm:text-base transition-colors text-center"
         >
           Back to Cobots
         </Link>

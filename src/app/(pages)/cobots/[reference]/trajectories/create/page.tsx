@@ -3,6 +3,7 @@ import { useState } from "react";
 import { useRouter, useParams } from "next/navigation";
 import axios from "axios";
 import Link from "next/link";
+import cobot_img from "@/lib/images/cobot_img.png";
 
 interface TrajectoryPoint {
   x: number;
@@ -382,22 +383,16 @@ const CreateTrajectory = () => {
         </div>
       </div>
 
-      <div className="mt-6 bg-white rounded-lg shadow-md p-6 border border-gray-200">
-        <h3 className="text-lg font-semibold text-gray-700 mb-4">
+      <div className="mt-6 bg-white rounded-lg shadow-md p-4 sm:p-6 border border-gray-200">
+        <h3 className="text-lg font-semibold text-gray-700 mb-2 sm:mb-4">
           Robot Visualization
         </h3>
-        <div className="h-64 bg-gray-100 flex items-center justify-center rounded-lg">
-          {/* This would be replaced with an actual robot visualization */}
-          <div className="text-center">
-            <img
-              src="/api/placeholder/300/200"
-              alt="Robot visualization placeholder"
-              className="mx-auto mb-2"
-            />
-            <div className="text-gray-500">
-              Real-time robot position visualization would appear here
-            </div>
-          </div>
+        <div className="h-48 sm:h-64 bg-gray-100 flex items-center justify-center rounded-lg overflow-hidden">
+          <img
+            src={cobot_img.src}
+            alt="Robot Visualization"
+            className="w-full h-full object-contain"
+          />
         </div>
       </div>
     </main>

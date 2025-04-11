@@ -70,7 +70,8 @@ const CreateCobot = () => {
         }
       );
 
-      router.push("/");
+      // Redirect to /cobots after successful creation
+      router.push("/cobots");
     } catch (err: any) {
       // More detailed error handling
       let errorMessage = "Failed to create cobot. Please try again.";
@@ -172,43 +173,6 @@ const CreateCobot = () => {
                     Valid IP address is required
                   </p>
                 )}
-              </div>
-            </div>
-
-            <div className="h-64 flex items-center justify-center border-2 border-dashed border-gray-300 rounded-lg bg-gray-50">
-              <div className="text-center px-6 py-10">
-                <svg
-                  className="mx-auto h-12 w-12 text-gray-400"
-                  stroke="currentColor"
-                  fill="none"
-                  viewBox="0 0 48 48"
-                  aria-hidden="true"
-                >
-                  <path
-                    d="M28 8H12a4 4 0 00-4 4v20m32-12v8m0 0v8a4 4 0 01-4 4H12a4 4 0 01-4-4v-4m32-4l-3.172-3.172a4 4 0 00-5.656 0L28 28M8 32l9.172-9.172a4 4 0 015.656 0L28 28m0 0l4 4m4-24h8m-4-4v8m-12 4h.02"
-                    strokeWidth={2}
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                  />
-                </svg>
-                <div className="flex justify-center text-sm text-gray-600 mt-2">
-                  <label
-                    htmlFor="file-upload"
-                    className="relative cursor-pointer bg-white rounded-md font-medium text-teal-600 hover:text-teal-500 focus-within:outline-none"
-                  >
-                    <span>Upload an image</span>
-                    <input
-                      id="file-upload"
-                      name="file-upload"
-                      type="file"
-                      className="sr-only"
-                    />
-                  </label>
-                  <p className="pl-1">or drag and drop</p>
-                </div>
-                <p className="text-xs text-gray-500">
-                  PNG, JPG, GIF up to 10MB
-                </p>
               </div>
             </div>
 

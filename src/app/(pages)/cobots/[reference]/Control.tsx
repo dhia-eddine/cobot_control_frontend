@@ -3,6 +3,7 @@ import { useState } from "react";
 import Link from "next/link";
 import axios from "axios";
 import { Play, Pause, Square, List, Plus } from "lucide-react";
+import cobot_img from "@/lib/images/cobot_img.png";
 
 // Required types
 interface TrajectoryPoint {
@@ -192,18 +193,19 @@ const Control = ({
         </div>
       )}
       <div className="lg:col-span-2 bg-white rounded-lg shadow-md overflow-hidden border border-gray-200">
-        <div className="p-4 flex justify-between items-center border-b border-gray-200">
-          <div className="flex space-x-4">
+        <div className="p-4 sm:flex sm:justify-between sm:items-center border-b border-gray-200 flex-wrap">
+          {/* Control buttons - stack vertically on mobile, flex on larger screens */}
+          <div className="flex flex-col sm:flex-row gap-3 sm:space-x-3 mb-4 sm:mb-0 w-full sm:w-auto">
             <button
               onClick={handleStart}
               className={`${
                 status === "Running"
                   ? "bg-gray-400 cursor-not-allowed"
                   : "bg-green-500 hover:bg-green-600"
-              } text-white px-8 py-3 rounded-lg flex items-center justify-center transition-colors w-32`}
+              } text-white px-4 sm:px-6 py-2 rounded-lg flex items-center justify-center transition-colors w-full sm:w-28`}
               disabled={status === "Running"}
             >
-              <Play size={20} className="mr-2" />
+              <Play size={18} className="mr-2" />
               Start
             </button>
             <button
@@ -212,10 +214,10 @@ const Control = ({
                 status === "Stopped"
                   ? "bg-gray-400 cursor-not-allowed"
                   : "bg-red-500 hover:bg-red-600"
-              } text-white px-8 py-3 rounded-lg flex items-center justify-center transition-colors w-32`}
+              } text-white px-4 sm:px-6 py-2 rounded-lg flex items-center justify-center transition-colors w-full sm:w-28`}
               disabled={status === "Stopped"}
             >
-              <Square size={20} className="mr-2" />
+              <Square size={18} className="mr-2" />
               Stop
             </button>
             <button
@@ -224,23 +226,25 @@ const Control = ({
                 status !== "Running"
                   ? "bg-gray-400 cursor-not-allowed"
                   : "bg-yellow-500 hover:bg-yellow-600"
-              } text-white px-8 py-3 rounded-lg flex items-center justify-center transition-colors w-32`}
+              } text-white px-4 sm:px-6 py-2 rounded-lg flex items-center justify-center transition-colors w-full sm:w-28`}
               disabled={status !== "Running"}
             >
-              <Pause size={20} className="mr-2" />
+              <Pause size={18} className="mr-2" />
               Pause
             </button>
           </div>
-          <div className="relative">
+
+          {/* Task dropdown - full width on mobile, auto on larger screens */}
+          <div className="relative w-full sm:w-auto mt-3 sm:mt-0">
             <button
               onClick={() => setShowTaskDropdown(!showTaskDropdown)}
-              className="bg-blue-500 hover:bg-blue-600 text-white px-4 py-3 rounded-lg flex items-center transition-colors"
+              className="bg-blue-500 hover:bg-blue-600 text-white px-4 py-2 rounded-lg flex items-center justify-center transition-colors w-full sm:w-auto"
             >
-              <List size={20} className="mr-2" />
+              <List size={18} className="mr-2" />
               Select Task
             </button>
             {showTaskDropdown && (
-              <div className="absolute right-0 mt-2 w-64 bg-white border border-gray-200 rounded-md shadow-lg z-10">
+              <div className="absolute right-0 mt-2 w-full sm:w-64 bg-white border border-gray-200 rounded-md shadow-lg z-10">
                 <div className="px-4 py-2 bg-gray-50 border-b border-gray-200">
                   <h4 className="font-semibold">Available Trajectories</h4>
                 </div>
@@ -254,8 +258,8 @@ const Control = ({
                         onClick={() => handleSelectTask(traj.id, traj.name)}
                         className="w-full text-left px-4 py-2 hover:bg-gray-100 flex justify-between items-center"
                       >
-                        <span>{traj.name}</span>
-                        <span className="text-xs text-gray-500">
+                        <span className="truncate mr-2">{traj.name}</span>
+                        <span className="text-xs text-gray-500 whitespace-nowrap">
                           {new Date(
                             traj.createdAt as Date
                           ).toLocaleDateString()}
@@ -283,12 +287,13 @@ const Control = ({
             )}
           </div>
         </div>
-        <div className="p-4 h-96 bg-gray-50 flex flex-col items-center justify-center">
-          {/* This would be replaced with an actual robot visualization */}
+
+        <div className="p-4 h-64 sm:h-80 md:h-96 bg-gray-50 flex flex-col items-center justify-center">
+          {/* Robot visualization - responsive sizing */}
           <div className="text-center">
-            <div className="w-64 h-64 bg-white rounded-full border-4 border-gray-200 flex items-center justify-center mx-auto mb-4 shadow-inner">
+            <div className="w-48 h-48 sm:w-56 sm:h-56 md:w-64 md:h-64 bg-white rounded-full border-4 border-gray-200 flex items-center justify-center mx-auto mb-4 shadow-inner">
               <img
-                src="/cobot_placeholder.png"
+                src={cobot_img.src}
                 alt="Robot visualization"
                 className="max-h-full max-w-full"
                 onError={(e) => {

@@ -17,7 +17,6 @@ interface Trajectory {
   name: string;
   configuration: TrajectoryPoint[];
   cobotReference?: string;
-  createdAt?: Date;
   updatedAt?: Date;
 }
 
@@ -79,12 +78,7 @@ const Trajectories = ({
                     >
                       Name
                     </th>
-                    <th
-                      scope="col"
-                      className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider"
-                    >
-                      Created At
-                    </th>
+
                     <th
                       scope="col"
                       className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider"
@@ -107,13 +101,7 @@ const Trajectories = ({
                           {trajectory.name}
                         </div>
                       </td>
-                      <td className="px-6 py-4 whitespace-nowrap">
-                        <div className="text-sm text-gray-500">
-                          {new Date(
-                            trajectory.createdAt as Date
-                          ).toLocaleDateString()}
-                        </div>
-                      </td>
+
                       <td className="px-6 py-4 whitespace-nowrap">
                         <div className="text-sm text-gray-500">
                           {trajectory.configuration

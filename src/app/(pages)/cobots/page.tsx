@@ -1,8 +1,17 @@
 "use client";
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { NextPage } from "next";
 import Link from "next/link";
-import { PlusCircle, Trash2, MoreVertical } from "lucide-react";
+import { useRouter } from "next/navigation";
+import {
+  PlusCircle,
+  Trash2,
+  MoreVertical,
+  Sliders,
+  Activity,
+  List,
+  Plus,
+} from "lucide-react";
 import axios from "axios";
 import cobot_img from "@/lib/images/cobot_img.png";
 
@@ -11,11 +20,19 @@ interface Cobot {
   ipAddress: string;
 }
 
+interface DropdownState {
+  [key: string]: boolean;
+}
+
 const CobotList: NextPage = () => {
+  const router = useRouter();
   const [cobots, setCobots] = useState<Cobot[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
   const [error, setError] = useState<string | null>(null);
+  const [dropdownOpen, setDropdownOpen] = useState<DropdownState>({});
+  const dropdownRefs = useRef<{ [key: string]: HTMLDivElement | null }>({});
 
+  // Split the useEffect into two separate effects for clarity and to avoid unnecessary rerenders
   useEffect(() => {
     const fetchCobots = async () => {
       try {
@@ -36,7 +53,29 @@ const CobotList: NextPage = () => {
     };
 
     fetchCobots();
-  }, []);
+  }, []); // Only run once when component mounts
+
+  // Separate useEffect for click outside handler
+  useEffect(() => {
+    const handleClickOutside = (event: MouseEvent) => {
+      const clickedElement = event.target as Node;
+
+      Object.keys(dropdownRefs.current).forEach((reference) => {
+        if (
+          dropdownRefs.current[reference] &&
+          !dropdownRefs.current[reference]?.contains(clickedElement) &&
+          dropdownOpen[reference]
+        ) {
+          setDropdownOpen((prev) => ({ ...prev, [reference]: false }));
+        }
+      });
+    };
+
+    document.addEventListener("mousedown", handleClickOutside);
+    return () => {
+      document.removeEventListener("mousedown", handleClickOutside);
+    };
+  }, []); // Run only once when component mounts
 
   const handleDeleteCobot = async (reference: string) => {
     if (window.confirm("Are you sure you want to delete this cobot?")) {
@@ -52,6 +91,29 @@ const CobotList: NextPage = () => {
         console.error("Error deleting cobot:", err);
       }
     }
+  };
+
+  const toggleDropdown = (reference: string, event: React.MouseEvent) => {
+    // Prevent event propagation to avoid triggering the outside click handler immediately
+    event.stopPropagation();
+
+    setDropdownOpen((prev) => ({
+      ...prev,
+      [reference]: !prev[reference],
+    }));
+  };
+
+  const navigateToCobot = (reference: string) => {
+    router.push(`http://localhost:3001/cobots/${reference}`);
+  };
+
+  const navigateToSpecificPage = (reference: string, page: string) => {
+    if (page === "create") {
+      router.push(`/cobots/${reference}/trajectories/create`);
+    } else {
+      router.push(`/cobots/${reference}?tab=${page}`);
+    }
+    setDropdownOpen((prev) => ({ ...prev, [reference]: false }));
   };
 
   return (
@@ -89,16 +151,78 @@ const CobotList: NextPage = () => {
                 <h2 className="text-xl font-semibold truncate">
                   {cobot.reference}
                 </h2>
-                <button
-                  onClick={() => {}}
-                  className="text-white p-1 rounded-full hover:bg-teal-600 transition-colors"
+                <div
+                  className="relative"
+                  ref={(el) => {
+                    dropdownRefs.current[cobot.reference] = el;
+                  }}
                 >
-                  <MoreVertical size={20} />
-                </button>
+                  <button
+                    onClick={(e) => toggleDropdown(cobot.reference, e)}
+                    className="text-white p-1 rounded-full hover:bg-teal-600 transition-colors"
+                    aria-haspopup="true"
+                    aria-expanded={dropdownOpen[cobot.reference] || false}
+                  >
+                    <MoreVertical size={20} />
+                  </button>
+                  {dropdownOpen[cobot.reference] && (
+                    <div className="absolute right-0 mt-2 w-48 bg-white rounded-md shadow-lg z-10 border border-gray-200">
+                      <div className="py-1">
+                        <button
+                          onClick={() =>
+                            navigateToSpecificPage(cobot.reference, "control")
+                          }
+                          className="flex items-center w-full text-left px-4 py-2 text-sm text-gray-700 hover:bg-gray-100"
+                        >
+                          <Sliders size={16} className="mr-2" />
+                          Control
+                        </button>
+                        <button
+                          onClick={() =>
+                            navigateToSpecificPage(cobot.reference, "kpi")
+                          }
+                          className="flex items-center w-full text-left px-4 py-2 text-sm text-gray-700 hover:bg-gray-100"
+                        >
+                          <Activity size={16} className="mr-2" />
+                          KPI Monitoring
+                        </button>
+                        <button
+                          onClick={() =>
+                            navigateToSpecificPage(
+                              cobot.reference,
+                              "trajectories"
+                            )
+                          }
+                          className="flex items-center w-full text-left px-4 py-2 text-sm text-gray-700 hover:bg-gray-100"
+                        >
+                          <List size={16} className="mr-2" />
+                          Trajectories
+                        </button>
+                        <div className="border-t border-gray-100 my-1"></div>
+                        <button
+                          onClick={() =>
+                            navigateToSpecificPage(cobot.reference, "create")
+                          }
+                          className="flex items-center w-full text-left px-4 py-2 text-sm text-gray-700 hover:bg-gray-100"
+                        >
+                          <Plus size={16} className="mr-2" />
+                          Create New Trajectory
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </div>
               </div>
               <div className="p-4">
-                <div className="flex justify-center mb-4">
-                  <img src={cobot_img.src} alt="robot" className="h-32 w-32" />
+                <div
+                  className="flex justify-center mb-4 cursor-pointer"
+                  onClick={() => navigateToCobot(cobot.reference)}
+                >
+                  <img
+                    src={cobot_img.src}
+                    alt="robot"
+                    className="h-32 w-32 hover:opacity-80 transition-opacity"
+                  />
                 </div>
                 <div className="space-y-2">
                   <p className="text-gray-600">
