@@ -4,6 +4,7 @@ import Link from "next/link";
 import axios from "axios";
 import { Play, Pause, Square, List, Plus } from "lucide-react";
 import cobot_img from "@/lib/images/cobot_img.png";
+import { KpiSummary } from "./types";
 
 // Required types
 interface TrajectoryPoint {
@@ -22,14 +23,6 @@ interface Trajectory {
   cobotReference?: string;
   createdAt?: Date;
   updatedAt?: Date;
-}
-
-interface KpiSummary {
-  totalProducedPieces: number;
-  totalSprayingTime: string;
-  status: string;
-  temperature?: number;
-  uptime?: number;
 }
 
 interface Cobot {
