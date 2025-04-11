@@ -216,7 +216,7 @@ const CobotDetails = () => {
   }
 
   return (
-    <main className="container mx-auto px-4 py-8 max-w-6xl">
+    <main className="container mx-auto px-4 py-8 max-w-7xl">
       <div className="flex flex-col sm:flex-row sm:justify-between sm:items-center gap-4 mb-8 px-4 sm:px-6 md:px-8">
         <h1 className="text-2xl sm:text-3xl font-bold text-gray-800">
           {cobotReference} Control
