@@ -91,6 +91,24 @@ const CobotDetails = () => {
     };
   }, [cobotReference]);
 
+  // Add the fetchKpisum function that was missing
+  const fetchKpisum = async () => {
+    try {
+      const kpiResponse = await axios.get(
+        `http://localhost:3000/cobots/${cobotReference}/kpis/summary`,
+        {
+          headers: {
+            Authorization: `Bearer ${localStorage.getItem("access_token")}`,
+          },
+        }
+      );
+      setKpiSummary(kpiResponse.data);
+    } catch (err) {
+      console.error("Error fetching KPI summary:", err);
+      setError("Failed to fetch KPI summary data. Please try again later.");
+    }
+  };
+  //kan a5lat tawa enfas5atha 7ani zayda kan fama solation o5ra el fetchKpisum
   const startRealTimeUpdates = async () => {
     try {
       await axios.get(
@@ -315,6 +333,7 @@ const CobotDetails = () => {
           isGeneratingKpis={isGeneratingKpis}
           startRealTimeUpdates={startRealTimeUpdates}
           stopRealTimeUpdates={stopRealTimeUpdates}
+          fetchKpisum={fetchKpisum} // Added the missing prop here
         />
       )}
 
