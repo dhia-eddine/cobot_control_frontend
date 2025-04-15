@@ -33,53 +33,15 @@ interface KpiDashboardProps {
   isGeneratingKpis: boolean;
   startRealTimeUpdates: () => Promise<void>;
   stopRealTimeUpdates: () => Promise<void>;
-  fetchKpisum: () => Promise<void>;
 }
 
-const KpiDashboard = ({
-  cobotReference = "UR-test",
-  kpiSummary,
-  isGeneratingKpis: propIsGeneratingKpis,
-  startRealTimeUpdates: propStartRealTimeUpdates,
-  stopRealTimeUpdates: propStopRealTimeUpdates,
-  fetchKpisum,
-}: KpiDashboardProps) => {
+const KpiDashboard = ({ cobotReference = "UR-test" }: KpiDashboardProps) => {
   // null means no time period filtering (show all data)
   const [activeTab, setActiveTab] = useState<string | null>(null);
   const [data, setData] = useState<Kpi[]>([]);
   const [isGeneratingKpis, setIsGeneratingKpis] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [kpiSummaryData, setKpiSummaryData] = useState<KpiSummary | null>(null);
-
-  // Fetch KPI summary data
-  useEffect(() => {
-    const fetchSummaryData = async () => {
-      try {
-        await fetchKpisum();
-        // Note: Assuming fetchKpisum updates kpiSummary prop through parent component
-      } catch (err: unknown) {
-        setError(
-          err instanceof Error
-            ? err.message
-            : "Failed to fetch KPI summary data"
-        );
-      }
-    };
-
-    fetchSummaryData();
-    // Set up interval to refresh KPI summary data regularly
-    const intervalId = setInterval(fetchSummaryData, 10000); // Refresh every 10 seconds
-
-    return () => clearInterval(intervalId);
-  }, [fetchKpisum]);
-
-  // Update local state when kpiSummary prop changes
-  useEffect(() => {
-    if (kpiSummary) {
-      setKpiSummaryData(kpiSummary);
-    }
-  }, [kpiSummary]);
 
   // Fetch KPI data
   const fetchKpiData = async () => {
@@ -108,22 +70,18 @@ const KpiDashboard = ({
   // Start real-time KPI updates
   const startRealTimeUpdates = async () => {
     try {
-      if (propStartRealTimeUpdates) {
-        await propStartRealTimeUpdates();
-      } else {
-        const response = await fetch(
-          `http://localhost:3000/cobots/${cobotReference}/kpis-real-time`,
-          {
-            headers: {
-              Authorization: `Bearer ${localStorage.getItem("access_token")}`,
-            },
-          }
-        );
-        if (!response.ok) {
-          throw new Error(
-            `Failed to start real-time updates: ${response.statusText}`
-          );
+      const response = await fetch(
+        `http://localhost:3000/cobots/${cobotReference}/kpis-real-time`,
+        {
+          headers: {
+            Authorization: `Bearer ${localStorage.getItem("access_token")}`,
+          },
         }
+      );
+      if (!response.ok) {
+        throw new Error(
+          `Failed to start real-time updates: ${response.statusText}`
+        );
       }
       setIsGeneratingKpis(true);
 
@@ -140,22 +98,18 @@ const KpiDashboard = ({
   // Stop real-time KPI updates
   const stopRealTimeUpdates = async () => {
     try {
-      if (propStopRealTimeUpdates) {
-        await propStopRealTimeUpdates();
-      } else {
-        const response = await fetch(
-          `http://localhost:3000/cobots/${cobotReference}/kpis-real-time/stop`,
-          {
-            headers: {
-              Authorization: `Bearer ${localStorage.getItem("access_token")}`,
-            },
-          }
-        );
-        if (!response.ok) {
-          throw new Error(
-            `Failed to stop real-time updates: ${response.statusText}`
-          );
+      const response = await fetch(
+        `http://localhost:3000/cobots/${cobotReference}/kpis-real-time/stop`,
+        {
+          headers: {
+            Authorization: `Bearer ${localStorage.getItem("access_token")}`,
+          },
         }
+      );
+      if (!response.ok) {
+        throw new Error(
+          `Failed to stop real-time updates: ${response.statusText}`
+        );
       }
       setIsGeneratingKpis(false);
     } catch (err: unknown) {
@@ -211,7 +165,16 @@ const KpiDashboard = ({
       .toString()
       .padStart(2, "0")}:${secs.toString().padStart(2, "0")}`;
   };
-  console.log("Total Operating Time (minutes):", totalOperatingTimeMinutes);
+
+  // 3. Extract spraying time (assuming it's already in minutes from the data)
+  const totalSprayingHours = data.reduce((sum, item) => {
+    const sprayDate = new Date(item.sprayingTime);
+    const hours = sprayDate.getUTCHours();
+    const minutes = sprayDate.getUTCMinutes();
+    const seconds = sprayDate.getUTCSeconds();
+    // Convert everything to hours
+    return sum + hours + minutes / 60 + seconds / 3600;
+  }, 0);
 
   // 4. Calculate average time per piece (assuming each record represents one piece)
   const avgTimePerPiece =
@@ -408,7 +371,7 @@ const KpiDashboard = ({
   };
 
   // Format current date and time
-  const currentDateTime = "2025-04-11 15:44:38"; // Using the provided UTC time from the user input
+  const currentDateTime = "2025-04-11 14:31:03"; // Using the provided UTC time
 
   return (
     <div className="space-y-6">
@@ -458,11 +421,7 @@ const KpiDashboard = ({
         <div className="bg-white p-4 rounded-lg shadow border border-gray-200">
           <div className="text-sm text-gray-500 mb-1">Total Flow of Spray</div>
           <div className="text-2xl font-semibold text-gray-700">
-            {(totalOperatingTimeMinutes > 0
-              ? totalGlueUsed / totalOperatingTimeMinutes
-              : 0
-            ).toFixed(2)}{" "}
-            L/min
+            {(totalGlueUsed / totalOperatingTimeMinutes).toFixed(2)} L/min
           </div>
         </div>
       </div>
@@ -472,10 +431,7 @@ const KpiDashboard = ({
         <div className="bg-white p-4 rounded-lg shadow border border-gray-200">
           <div className="text-sm text-gray-500 mb-1">Total Spraying Time</div>
           <div className="text-2xl font-semibold text-gray-700">
-            {/* Display Total Spraying Time from kpiSummary if available, otherwise use calculated value */}
-            {kpiSummaryData && kpiSummaryData.totalSprayingTime
-              ? kpiSummaryData.totalSprayingTime
-              : "00:00:00"}
+            {formatTime(totalSprayingHours)}
           </div>
         </div>
 

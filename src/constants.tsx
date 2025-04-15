@@ -19,7 +19,7 @@ export const BASE_SIDENAV_ITEMS: SideNavItem[] = [
       { title: "Graphic Design", path: "/projects/graphic-design" },
     ],
   },
-  {
+  /* {
     title: "Settings",
     path: "/settings",
     icon: <Icon icon="lucide:settings" width="24" height="24" />,
@@ -28,7 +28,7 @@ export const BASE_SIDENAV_ITEMS: SideNavItem[] = [
       { title: "Account", path: "/settings/account" },
       { title: "Privacy", path: "/settings/privacy" },
     ],
-  },
+  },*/
   {
     title: "Help",
     path: "/help",

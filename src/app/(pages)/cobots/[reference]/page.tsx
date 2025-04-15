@@ -333,7 +333,7 @@ const CobotDetails = () => {
           isGeneratingKpis={isGeneratingKpis}
           startRealTimeUpdates={startRealTimeUpdates}
           stopRealTimeUpdates={stopRealTimeUpdates}
-          fetchKpisum={fetchKpisum} // Added the missing prop here
+          //fetchKpisum={fetchKpisum} // Added the missing prop here
         />
       )}
 
