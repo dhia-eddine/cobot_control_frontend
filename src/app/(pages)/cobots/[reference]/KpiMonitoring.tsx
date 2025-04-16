@@ -26,6 +26,7 @@ import {
   Cell,
 } from "recharts";
 import { KpiSummary, Kpi } from "./types";
+import Report from "../../../../components/report/Report";
 
 interface KpiDashboardProps {
   cobotReference: string;
@@ -35,13 +36,20 @@ interface KpiDashboardProps {
   stopRealTimeUpdates: () => Promise<void>;
 }
 
-const KpiDashboard = ({ cobotReference = "UR-test" }: KpiDashboardProps) => {
+const KpiDashboard = ({
+  cobotReference = "UR-test",
+  ...props
+}: KpiDashboardProps) => {
   // null means no time period filtering (show all data)
   const [activeTab, setActiveTab] = useState<string | null>(null);
   const [data, setData] = useState<Kpi[]>([]);
   const [isGeneratingKpis, setIsGeneratingKpis] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+
+  const [showReportModal, setShowReportModal] = useState(false);
+  const [reportStart, setReportStart] = useState<string>("");
+  const [reportEnd, setReportEnd] = useState<string>("");
 
   // Fetch KPI data
   const fetchKpiData = async () => {
@@ -128,6 +136,7 @@ const KpiDashboard = ({ cobotReference = "UR-test" }: KpiDashboardProps) => {
         stopRealTimeUpdates();
       }
     };
+    // eslint-disable-next-line
   }, [cobotReference]);
 
   // Handle time period button clicks
@@ -371,7 +380,10 @@ const KpiDashboard = ({ cobotReference = "UR-test" }: KpiDashboardProps) => {
   };
 
   // Format current date and time
-  const currentDateTime = "2025-04-11 14:31:03"; // Using the provided UTC time
+  const currentDateTime = new Date()
+    .toISOString()
+    .replace("T", " ")
+    .slice(0, 19);
 
   return (
     <div className="space-y-6">
@@ -390,7 +402,6 @@ const KpiDashboard = ({ cobotReference = "UR-test" }: KpiDashboardProps) => {
         <div className="text-sm text-gray-500">
           Current Date: {currentDateTime}
         </div>
-        <div className="text-sm text-gray-500">User: dhia-eddine</div>
       </div>
 
       {/* Top KPI Cards */}
@@ -421,7 +432,8 @@ const KpiDashboard = ({ cobotReference = "UR-test" }: KpiDashboardProps) => {
         <div className="bg-white p-4 rounded-lg shadow border border-gray-200">
           <div className="text-sm text-gray-500 mb-1">Total Flow of Spray</div>
           <div className="text-2xl font-semibold text-gray-700">
-            {(totalGlueUsed / totalOperatingTimeMinutes).toFixed(2)} L/min
+            {(totalGlueUsed / (totalOperatingTimeMinutes || 1)).toFixed(2)}{" "}
+            L/min
           </div>
         </div>
       </div>
@@ -431,7 +443,8 @@ const KpiDashboard = ({ cobotReference = "UR-test" }: KpiDashboardProps) => {
         <div className="bg-white p-4 rounded-lg shadow border border-gray-200">
           <div className="text-sm text-gray-500 mb-1">Total Spraying Time</div>
           <div className="text-2xl font-semibold text-gray-700">
-            {formatTime(totalSprayingHours)}
+            {props.kpiSummary?.totalSprayingTime ||
+              formatTime(totalSprayingHours * 60)}
           </div>
         </div>
 
@@ -748,13 +761,28 @@ const KpiDashboard = ({ cobotReference = "UR-test" }: KpiDashboardProps) => {
 
       {/* Control Buttons */}
       <div className="flex justify-end space-x-4">
-        <button className="bg-teal-500 hover:bg-teal-600 text-white py-2 px-4 rounded">
-          cobot 1 control
-        </button>
-        <button className="bg-blue-500 hover:bg-blue-600 text-white py-2 px-4 rounded">
-          rapport
+        <button
+          className="bg-blue-500 hover:bg-blue-600 text-white py-2 px-4 rounded"
+          onClick={() => setShowReportModal(true)}
+        >
+          Report PDF
         </button>
       </div>
+
+      {/* Report Modal */}
+      <Report
+        open={showReportModal}
+        onClose={() => setShowReportModal(false)}
+        kpiData={data}
+        kpiSummary={props.kpiSummary}
+        startDate={reportStart}
+        endDate={reportEnd}
+        onDateChange={(start, end) => {
+          setReportStart(start);
+          setReportEnd(end);
+        }}
+        cobotReference={cobotReference}
+      />
     </div>
   );
 };
