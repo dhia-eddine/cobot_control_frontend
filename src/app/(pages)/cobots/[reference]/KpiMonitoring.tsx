@@ -610,33 +610,71 @@ const KpiDashboard = ({
                 {/* Increased height from h-64 to h-72 */}
                 <div className="bg-gray-50 p-4 rounded-lg h-72">
                   <ResponsiveContainer width="100%" height="100%">
-                    <PieChart>
-                      <Pie
-                        data={glueStatusData}
-                        cx="50%"
-                        cy="50%"
-                        innerRadius={65} // Slightly increased from 60
-                        outerRadius={90} // Increased from 80
-                        fill="#8884d8"
-                        paddingAngle={5}
-                        dataKey="value"
-                        label={({
-                          name,
-                          percent,
-                        }: {
-                          name: string;
-                          percent: number;
-                        }) => `${name}: ${(percent * 100).toFixed(0)}%`}
-                      >
-                        {glueStatusData.map((entry, index) => (
-                          <Cell key={`cell-${index}`} fill={entry.color} />
-                        ))}
-                      </Pie>
+                    <LineChart
+                      data={(() => {
+                        // Calculate average glue used per piece by period (day/month/year)
+                        const glueUsageByPeriod: Record<string, number> = {};
+                        const piecesByPeriod: Record<string, number> = {};
+                        data.forEach((item) => {
+                          const date = new Date(item.startDate);
+                          let periodKey: string;
+                          if (activeTab === "day" || !activeTab) {
+                            periodKey = date.toLocaleDateString();
+                          } else if (activeTab === "month") {
+                            periodKey = `${date.getFullYear()}-${(
+                              date.getMonth() + 1
+                            )
+                              .toString()
+                              .padStart(2, "0")}`;
+                          } else {
+                            periodKey = date.getFullYear().toString();
+                          }
+                          if (!glueUsageByPeriod[periodKey])
+                            glueUsageByPeriod[periodKey] = 0;
+                          if (!piecesByPeriod[periodKey])
+                            piecesByPeriod[periodKey] = 0;
+                          glueUsageByPeriod[periodKey] += item.quantityGlueUsed;
+                          piecesByPeriod[periodKey] += 1;
+                        });
+                        return Object.keys(glueUsageByPeriod).map((period) => ({
+                          period,
+                          avgGluePerPiece:
+                            piecesByPeriod[period] > 0
+                              ? glueUsageByPeriod[period] /
+                                piecesByPeriod[period]
+                              : 0,
+                          glueUsed: glueUsageByPeriod[period],
+                          pieces: piecesByPeriod[period],
+                        }));
+                      })()}
+                    >
+                      <CartesianGrid strokeDasharray="3 3" />
+                      <XAxis dataKey="period" />
+                      <YAxis
+                        label={{
+                          value: "Avg Glue (L)",
+                          angle: -90,
+                          position: "insideLeft",
+                        }}
+                        domain={["auto", "auto"]}
+                      />
                       <Tooltip
-                        formatter={(value: number) => `${value.toFixed(2)}L`}
+                        formatter={(value: number) => [
+                          `${value.toFixed(2)} L`,
+                          "Avg Glue / Piece",
+                        ]}
                       />
                       <Legend />
-                    </PieChart>
+                      <Line
+                        type="monotone"
+                        dataKey="avgGluePerPiece"
+                        name="Avg Glue Used per Piece (L)"
+                        stroke="#f59e42"
+                        strokeWidth={3}
+                        dot={{ r: 4 }}
+                        activeDot={{ r: 8 }}
+                      />
+                    </LineChart>
                   </ResponsiveContainer>
                 </div>
                 <div className="text-center mt-2">
