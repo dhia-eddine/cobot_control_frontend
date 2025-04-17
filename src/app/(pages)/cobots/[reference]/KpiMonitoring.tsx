@@ -380,7 +380,7 @@ const KpiDashboard = ({
   };
 
   // Format current date and time
-  const currentDateTime = new Date()
+  const currentDateTime = new Date(Date.now() + 60 * 60 * 1000)
     .toISOString()
     .replace("T", " ")
     .slice(0, 19);
