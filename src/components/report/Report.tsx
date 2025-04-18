@@ -6,8 +6,6 @@ import { Kpi } from "../../app/(pages)/cobots/[reference]/types";
 import {
   BarChart,
   LineChart,
-  PieChart,
-  Pie,
   XAxis,
   YAxis,
   CartesianGrid,
@@ -16,7 +14,6 @@ import {
   ResponsiveContainer,
   Bar,
   Line,
-  Cell,
 } from "recharts";
 
 // Props for the Report component
@@ -41,17 +38,19 @@ const Report: React.FC<ReportProps> = ({
   onDateChange,
   cobotReference,
 }) => {
-  const reportRef = useRef<HTMLDivElement>(null);
+  // Create refs for the grid of charts
+  const chartsRef = useRef<HTMLDivElement>(null);
 
   // Filter data by date range
   const filteredData = kpiData.filter((item) => {
+    if (!startDate || !endDate) return true;
     const start = new Date(startDate);
     const end = new Date(endDate);
     const itemDate = new Date(item.startDate);
     return itemDate >= start && itemDate <= end;
   });
 
-  // Prepare data for charts (reuse some logic from KpiDashboard)
+  // Prepare data for charts (reuse logic from KpiDashboard)
   const totalGlueUsed = filteredData.reduce(
     (sum, item) => sum + item.quantityGlueUsed,
     0
@@ -99,16 +98,8 @@ const Report: React.FC<ReportProps> = ({
     glueUsed: glueUsageByDay[date],
   }));
 
-  // Glue Pie chart
-  const totalGlueCapacity = 20;
-  const remainingGlue = totalGlueCapacity - totalGlueUsed;
-  const glueStatusData = [
-    { name: "Used", value: totalGlueUsed, color: "#14b8a6" },
-    { name: "Remaining", value: Math.max(0, remainingGlue), color: "#e2e8f0" },
-  ];
-
   // Efficiency data
-  const efficiencyData = filteredData.map((item, index) => {
+  const efficiencyData = filteredData.map((item) => {
     const start = new Date(item.startDate);
     const end = new Date(item.endDate);
     const operationTimeMin = (end.getTime() - start.getTime()) / (1000 * 60);
@@ -123,9 +114,27 @@ const Report: React.FC<ReportProps> = ({
     };
   });
 
-  // PDF Download handler
+  // Avg Glue Used per Piece by day
+  const avgGluePerPieceByDay: Record<string, { total: number; count: number }> =
+    {};
+  filteredData.forEach((item) => {
+    const date = new Date(item.startDate).toLocaleDateString();
+    if (!avgGluePerPieceByDay[date])
+      avgGluePerPieceByDay[date] = { total: 0, count: 0 };
+    avgGluePerPieceByDay[date].total += item.quantityGlueUsed;
+    avgGluePerPieceByDay[date].count += 1;
+  });
+  const avgGluePerPieceData = Object.keys(avgGluePerPieceByDay).map((date) => ({
+    date,
+    avgGluePerPiece:
+      avgGluePerPieceByDay[date].count > 0
+        ? avgGluePerPieceByDay[date].total / avgGluePerPieceByDay[date].count
+        : 0,
+  }));
+
+  // PDF Download handler - all four charts on the same page (A4 portrait)
   const handleDownloadPdf = async () => {
-    const pdf = new jsPDF("p", "mm", "a4");
+    const pdf = new jsPDF("p", "mm", "a4"); // portrait A4
     pdf.text(`KPI Report for ${cobotReference}`, 14, 15);
     pdf.text(`Date Range: ${startDate || "All"} - ${endDate || "All"}`, 14, 22);
     pdf.text(`Generated at: ${new Date().toLocaleString()}`, 14, 29);
@@ -168,29 +177,26 @@ const Report: React.FC<ReportProps> = ({
       theme: "striped",
     });
 
-    // Render and include charts as images
-    if (reportRef.current) {
-      // Get the charts container
-      const chartsNode = reportRef.current;
-      const canvas = await html2canvas(chartsNode, {
+    // Charts grid rendering (all 4 on same page)
+    if (chartsRef.current) {
+      const canvas = await html2canvas(chartsRef.current, {
         backgroundColor: "#fff",
         scale: 2,
         useCORS: true,
+        width: chartsRef.current.offsetWidth,
+        height: chartsRef.current.offsetHeight,
       });
       const imgData = canvas.toDataURL("image/jpeg", 1.0);
-      pdf.addPage();
-      pdf.text("Charts", 14, 20);
-      pdf.addImage(
-        imgData,
-        "JPEG",
-        15,
-        25,
-        pdf.internal.pageSize.getWidth() - 30,
-        120
-      );
+      // Place image below the summary, sized to fit an A4 portrait page
+      // A4: 210 x 297 mm, margins: 15 left/right, 120 px tall = ~50mm
+      const pageWidth = pdf.internal.pageSize.getWidth() - 30;
+      // Height should not exceed available space (after summary table), let's use about 120mm
+      const pageHeight = 120;
+      pdf.addImage(imgData, "JPEG", 15, 120, pageWidth, pageHeight);
     }
 
-    // Table for all entries
+    pdf.addPage();
+    // Entries Table
     autoTable(pdf, {
       head: [
         [
@@ -210,11 +216,11 @@ const Report: React.FC<ReportProps> = ({
         new Date(item.sprayingTime).toLocaleTimeString(),
         new Date(item.createdAt).toLocaleString(),
       ]),
-      startY: pdf.internal.pages.length === 2 ? undefined : 150,
+      startY: 20,
       styles: { fontSize: 9 },
       headStyles: { fillColor: [20, 184, 166] },
       alternateRowStyles: { fillColor: [238, 238, 238] },
-      margin: { top: pdf.internal.pages.length === 2 ? 140 : 150 },
+      margin: { top: 20 },
       theme: "striped",
     });
 
@@ -229,22 +235,23 @@ const Report: React.FC<ReportProps> = ({
 
   return (
     <div className="fixed inset-0 flex items-center justify-center z-50 bg-black bg-opacity-40">
-      <div className="bg-white rounded-lg shadow-lg w-full max-w-4xl p-6 relative">
+      <div className="bg-white rounded-lg shadow-lg w-full max-w-5xl p-2 sm:p-6 relative overflow-y-auto max-h-[95vh]">
         <button
-          className="absolute top-3 right-3 text-gray-500 hover:text-gray-700"
+          className="absolute top-3 right-3 text-gray-500 hover:text-gray-700 text-2xl"
           onClick={onClose}
+          title="Close"
         >
           &times;
         </button>
         <h2 className="text-xl font-semibold mb-4">Download KPI Report</h2>
-        <div className="flex space-x-4 mb-4">
+        <div className="flex flex-col gap-3 sm:flex-row sm:space-x-4 mb-4">
           <div>
             <label className="block text-sm mb-1">Start Date:</label>
             <input
               type="date"
               value={startDate}
               onChange={(e) => onDateChange(e.target.value, endDate)}
-              className="border rounded px-2 py-1"
+              className="border rounded px-2 py-1 w-full"
             />
           </div>
           <div>
@@ -253,116 +260,154 @@ const Report: React.FC<ReportProps> = ({
               type="date"
               value={endDate}
               onChange={(e) => onDateChange(startDate, e.target.value)}
-              className="border rounded px-2 py-1"
+              className="border rounded px-2 py-1 w-full"
             />
           </div>
           <button
             onClick={handleDownloadPdf}
-            className="bg-blue-500 text-white px-4 py-2 rounded hover:bg-blue-600 ml-auto"
+            className="bg-blue-500 text-white px-4 py-2 rounded hover:bg-blue-600 ml-auto w-full sm:w-auto mt-2 sm:mt-0"
           >
             Download PDF
           </button>
         </div>
-        <div ref={reportRef} className="bg-white p-4 rounded">
-          {/* Chart snapshots for PDF (hidden in UI, visible for canvas) */}
-          <div className="grid grid-cols-2 gap-6 w-full">
-            <div>
-              <div className="font-medium text-gray-700 mb-2">
-                Operation Time by Day
-              </div>
-              <div style={{ width: "100%", height: 180 }}>
-                <ResponsiveContainer width="100%" height="100%">
-                  <BarChart data={operationTimeChartData}>
-                    <CartesianGrid strokeDasharray="3 3" />
-                    <XAxis dataKey="date" />
-                    <YAxis />
-                    <Tooltip />
-                    <Legend />
-                    <Bar
-                      dataKey="minutes"
-                      name="Operation Time (min)"
-                      fill="#3b82f6"
-                    />
-                  </BarChart>
-                </ResponsiveContainer>
-              </div>
+        {/* Chart area - responsive and grid for 4 charts, for both UI and PDF */}
+        <div
+          ref={chartsRef}
+          className="w-full grid grid-cols-1 md:grid-cols-2 gap-6"
+          style={{
+            // Ensures it fits well for both screen and PDF snapshot (A4)
+            minHeight: 500,
+            padding: 8,
+          }}
+        >
+          <div className="flex flex-col items-center bg-gray-50 p-4 rounded shadow min-w-[220px] w-full">
+            <div className="font-medium text-gray-700 mb-2">
+              Operation Time by Day
             </div>
-            <div>
-              <div className="font-medium text-gray-700 mb-2">
-                Glue Usage by Day
-              </div>
-              <div style={{ width: "100%", height: 180 }}>
-                <ResponsiveContainer width="100%" height="100%">
-                  <BarChart data={glueUsageChartData}>
-                    <CartesianGrid strokeDasharray="3 3" />
-                    <XAxis dataKey="date" />
-                    <YAxis />
-                    <Tooltip />
-                    <Legend />
-                    <Bar
-                      dataKey="glueUsed"
-                      name="Glue Used (L)"
-                      fill="#14b8a6"
-                    />
-                  </BarChart>
-                </ResponsiveContainer>
-              </div>
+            <div style={{ width: "100%", minHeight: 200, height: 220 }}>
+              <ResponsiveContainer width="100%" height="100%">
+                <BarChart data={operationTimeChartData}>
+                  <CartesianGrid strokeDasharray="3 3" />
+                  <XAxis dataKey="date" />
+                  <YAxis
+                    label={{
+                      value: "Minutes",
+                      angle: -90,
+                      position: "insideLeft",
+                    }}
+                  />
+                  <Tooltip
+                    formatter={(value: number) => [
+                      `${value.toFixed(2)} mins`,
+                      "Operation Time",
+                    ]}
+                  />
+                  <Legend />
+                  <Bar
+                    dataKey="minutes"
+                    name="Operation Time (min)"
+                    fill="#3b82f6"
+                  />
+                </BarChart>
+              </ResponsiveContainer>
             </div>
-            <div>
-              <div className="font-medium text-gray-700 mb-2">
-                Efficiency Metrics
-              </div>
-              <div style={{ width: "100%", height: 180 }}>
-                <ResponsiveContainer width="100%" height="100%">
-                  <LineChart data={efficiencyData}>
-                    <CartesianGrid strokeDasharray="3 3" />
-                    <XAxis dataKey="date" />
-                    <YAxis domain={[60, 100]} />
-                    <Tooltip />
-                    <Legend />
-                    <Line
-                      type="monotone"
-                      dataKey="efficiency"
-                      name="Efficiency (%)"
-                      stroke="#10b981"
-                      strokeWidth={2}
-                      dot={{ r: 4 }}
-                      activeDot={{ r: 8 }}
-                    />
-                  </LineChart>
-                </ResponsiveContainer>
-              </div>
+          </div>
+          <div className="flex flex-col items-center bg-gray-50 p-4 rounded shadow min-w-[220px] w-full">
+            <div className="font-medium text-gray-700 mb-2">
+              Glue Usage by Day
             </div>
-            <div>
-              <div className="font-medium text-gray-700 mb-2">Glue Status</div>
-              <div style={{ width: "100%", height: 180 }}>
-                <ResponsiveContainer width="100%" height="100%">
-                  <PieChart>
-                    <Pie
-                      data={glueStatusData}
-                      cx="50%"
-                      cy="50%"
-                      innerRadius={45}
-                      outerRadius={70}
-                      fill="#8884d8"
-                      paddingAngle={5}
-                      dataKey="value"
-                      label={({
-                        name,
-                        percent,
-                      }: {
-                        name: string;
-                        percent: number;
-                      }) => `${name}: ${(percent * 100).toFixed(0)}%`}
-                    >
-                      {glueStatusData.map((entry, index) => (
-                        <Cell key={`cell-${index}`} fill={entry.color} />
-                      ))}
-                    </Pie>
-                    <Legend />
-                  </PieChart>
-                </ResponsiveContainer>
-              </div>
+            <div style={{ width: "100%", minHeight: 200, height: 220 }}>
+              <ResponsiveContainer width="100%" height="100%">
+                <BarChart data={glueUsageChartData}>
+                  <CartesianGrid strokeDasharray="3 3" />
+                  <XAxis dataKey="date" />
+                  <YAxis
+                    label={{
+                      value: "Liters",
+                      angle: -90,
+                      position: "insideLeft",
+                    }}
+                  />
+                  <Tooltip
+                    formatter={(value: number) => [
+                      `${value.toFixed(2)}L`,
+                      "Glue Used",
+                    ]}
+                  />
+                  <Legend />
+                  <Bar dataKey="glueUsed" name="Glue Used (L)" fill="#14b8a6" />
+                </BarChart>
+              </ResponsiveContainer>
+            </div>
+          </div>
+          <div className="flex flex-col items-center bg-gray-50 p-4 rounded shadow min-w-[220px] w-full">
+            <div className="font-medium text-gray-700 mb-2">
+              Efficiency Metrics
+            </div>
+            <div style={{ width: "100%", minHeight: 200, height: 220 }}>
+              <ResponsiveContainer width="100%" height="100%">
+                <LineChart data={efficiencyData}>
+                  <CartesianGrid strokeDasharray="3 3" />
+                  <XAxis dataKey="date" />
+                  <YAxis
+                    domain={[60, 100]}
+                    label={{
+                      value: "Efficiency %",
+                      angle: -90,
+                      position: "insideLeft",
+                    }}
+                  />
+                  <Tooltip
+                    formatter={(value: number) => [`${value}%`, "Efficiency"]}
+                  />
+                  <Legend />
+                  <Line
+                    type="monotone"
+                    dataKey="efficiency"
+                    name="Efficiency (%)"
+                    stroke="#10b981"
+                    strokeWidth={2}
+                    dot={{ r: 4 }}
+                    activeDot={{ r: 8 }}
+                  />
+                </LineChart>
+              </ResponsiveContainer>
+            </div>
+          </div>
+          <div className="flex flex-col items-center bg-gray-50 p-4 rounded shadow min-w-[220px] w-full">
+            <div className="font-medium text-gray-700 mb-2">
+              Avg Glue Used per Piece (L)
+            </div>
+            <div style={{ width: "100%", minHeight: 200, height: 220 }}>
+              <ResponsiveContainer width="100%" height="100%">
+                <LineChart data={avgGluePerPieceData}>
+                  <CartesianGrid strokeDasharray="3 3" />
+                  <XAxis dataKey="date" />
+                  <YAxis
+                    label={{
+                      value: "Avg Glue (L)",
+                      angle: -90,
+                      position: "insideLeft",
+                    }}
+                  />
+                  <Tooltip
+                    formatter={(value: number) => [
+                      `${value.toFixed(2)} L`,
+                      "Avg Glue / Piece",
+                    ]}
+                  />
+                  <Legend />
+                  <Line
+                    type="monotone"
+                    dataKey="avgGluePerPiece"
+                    name="Avg Glue Used per Piece (L)"
+                    stroke="#f59e42"
+                    strokeWidth={3}
+                    dot={{ r: 4 }}
+                    activeDot={{ r: 8 }}
+                  />
+                </LineChart>
+              </ResponsiveContainer>
             </div>
           </div>
         </div>
