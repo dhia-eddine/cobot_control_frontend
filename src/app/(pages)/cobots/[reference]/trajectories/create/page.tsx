@@ -3,7 +3,13 @@ import { useState } from "react";
 import { useRouter, useParams } from "next/navigation";
 import axios from "axios";
 import Link from "next/link";
-import cobot_img from "@/lib/images/cobot_img.png";
+import dynamic from "next/dynamic";
+
+// Dynamically import the 3D viewer so it only runs client-side (Three.js)
+const Trajectory3DViewer = dynamic(
+  () => import("@/components/Trajectory3DViewer"),
+  { ssr: false }
+);
 
 interface TrajectoryPoint {
   x: number;
@@ -20,9 +26,8 @@ const CreateTrajectory = () => {
   const cobotReference = params.reference as string;
 
   const [trajectoryName, setTrajectoryName] = useState<string>("");
-  const [points, setPoints] = useState<TrajectoryPoint[]>([
-    { x: 0, y: 0, z: 0, roll: 0, pitch: 0, yaw: 0 },
-  ]);
+  // Start with no points
+  const [points, setPoints] = useState<TrajectoryPoint[]>([]);
   const [currentPoint, setCurrentPoint] = useState<TrajectoryPoint>({
     x: 0,
     y: 0,
@@ -70,7 +75,7 @@ const CreateTrajectory = () => {
   };
 
   const resetTrajectory = () => {
-    setPoints([{ x: 0, y: 0, z: 0, roll: 0, pitch: 0, yaw: 0 }]);
+    setPoints([]);
     setCurrentPoint({ x: 0, y: 0, z: 0, roll: 0, pitch: 0, yaw: 0 });
     setSavedPoints([]);
   };
@@ -81,7 +86,7 @@ const CreateTrajectory = () => {
       return;
     }
 
-    if (points.length < 2) {
+    if (points.length < 1) {
       setError("At least one saved point is required");
       return;
     }
@@ -100,7 +105,7 @@ const CreateTrajectory = () => {
         `http://localhost:3000/cobots/${cobotReference}/trajectories/create`,
         {
           name: trajectoryName,
-          configuration: points.slice(1), // Remove the initial empty point
+          configuration: points,
         },
         {
           headers: {
@@ -119,7 +124,7 @@ const CreateTrajectory = () => {
   };
 
   const executeTrajectory = async () => {
-    if (points.length < 2) {
+    if (points.length < 1) {
       setError("At least one saved point is required");
       return;
     }
@@ -129,7 +134,7 @@ const CreateTrajectory = () => {
       await axios.post(
         `http://localhost:3000/cobots/${cobotReference}/trajectories/execute`,
         {
-          configuration: points.slice(1), // Remove the initial empty point
+          configuration: points,
         },
         {
           headers: {
@@ -148,14 +153,14 @@ const CreateTrajectory = () => {
   };
 
   return (
-    <main className="container mx-auto px-4 py-8 max-w-6xl">
-      <div className="flex justify-between items-center mb-8">
-        <h1 className="text-3xl font-bold text-gray-800">
+    <main className="container mx-auto px-2 sm:px-4 py-4 sm:py-8 max-w-full sm:max-w-6xl">
+      <div className="flex flex-col sm:flex-row justify-between items-center mb-6 sm:mb-8 gap-2 sm:gap-0">
+        <h1 className="text-2xl sm:text-3xl font-bold text-gray-800">
           Create New Trajectory
         </h1>
         <Link
           href={`/cobots/${cobotReference}`}
-          className="bg-gray-500 hover:bg-gray-600 text-white px-4 py-2 rounded-lg transition-colors"
+          className="bg-gray-500 hover:bg-gray-600 text-white px-3 sm:px-4 py-2 rounded-lg transition-colors text-sm sm:text-base"
         >
           Back
         </Link>
@@ -163,219 +168,158 @@ const CreateTrajectory = () => {
 
       {error && (
         <div
-          className="bg-red-100 border border-red-400 text-red-700 px-4 py-3 rounded relative mb-4"
+          className="bg-red-100 border border-red-400 text-red-700 px-3 sm:px-4 py-2 sm:py-3 rounded relative mb-4 text-sm sm:text-base"
           role="alert"
         >
           <span className="block sm:inline">{error}</span>
         </div>
       )}
 
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        <div className="bg-white rounded-lg shadow-md p-6 border border-gray-200">
-          <div className="mb-6">
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 sm:gap-6">
+        <div className="bg-white rounded-lg shadow-md p-4 sm:p-6 border border-gray-200">
+          <div className="mb-4 sm:mb-6">
             <label
               htmlFor="trajectoryName"
-              className="block text-sm font-medium text-gray-700 mb-1"
+              className="block text-xs sm:text-sm font-medium text-gray-700 mb-1"
             >
               Trajectory Name
             </label>
             <input
               type="text"
               id="trajectoryName"
-              className="w-full p-2 border border-gray-300 rounded-md"
+              className="w-full p-2 border border-gray-300 rounded-md text-xs sm:text-base"
               value={trajectoryName}
               onChange={(e) => setTrajectoryName(e.target.value)}
               placeholder="Enter trajectory name"
             />
           </div>
 
-          <div className="space-y-4">
-            <h3 className="text-lg font-semibold text-gray-700">
+          <div className="space-y-2 sm:space-y-4">
+            <h3 className="text-base sm:text-lg font-semibold text-gray-700">
               Position Control
             </h3>
 
-            <div className="space-y-4">
-              <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1">
-                  Base Rotation
-                </label>
-                <div className="flex items-center">
-                  <input
-                    type="range"
-                    min="-180"
-                    max="180"
-                    value={currentPoint.x}
-                    onChange={(e) =>
-                      handlePositionChange(
-                        "baseRotation",
-                        parseInt(e.target.value)
-                      )
-                    }
-                    className="w-full"
-                  />
-                  <span className="ml-2 w-12 text-sm text-gray-600">
-                    {currentPoint.x}°
-                  </span>
+            <div className="space-y-2 sm:space-y-4">
+              {[
+                {
+                  label: "Base Rotation",
+                  joint: "baseRotation",
+                  min: -360,
+                  max: 360,
+                  value: currentPoint.x,
+                },
+                {
+                  label: "Shoulder",
+                  joint: "shoulder",
+                  min: -180,
+                  max: 180,
+                  value: currentPoint.y,
+                },
+                {
+                  label: "Elbow",
+                  joint: "elbow",
+                  min: -180,
+                  max: 180,
+                  value: currentPoint.z,
+                },
+                {
+                  label: "Wrist 1",
+                  joint: "wrist1",
+                  min: -180,
+                  max: 180,
+                  value: currentPoint.roll,
+                },
+                {
+                  label: "Wrist 2",
+                  joint: "wrist2",
+                  min: -120,
+                  max: 120,
+                  value: currentPoint.pitch,
+                },
+                {
+                  label: "Wrist 3",
+                  joint: "wrist3",
+                  min: -360,
+                  max: 360,
+                  value: currentPoint.yaw,
+                },
+              ].map(({ label, joint, min, max, value }) => (
+                <div key={joint}>
+                  <label className="block text-xs sm:text-sm font-medium text-gray-700 mb-1">
+                    {label}
+                  </label>
+                  <div className="flex items-center">
+                    <input
+                      type="range"
+                      min={min}
+                      max={max}
+                      value={value}
+                      onChange={(e) =>
+                        handlePositionChange(joint, parseInt(e.target.value))
+                      }
+                      className="w-full"
+                    />
+                    <span className="ml-2 w-10 sm:w-12 text-xs sm:text-sm text-gray-600">
+                      {value}°
+                    </span>
+                  </div>
                 </div>
-              </div>
-
-              <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1">
-                  Shoulder
-                </label>
-                <div className="flex items-center">
-                  <input
-                    type="range"
-                    min="-90"
-                    max="90"
-                    value={currentPoint.y}
-                    onChange={(e) =>
-                      handlePositionChange("shoulder", parseInt(e.target.value))
-                    }
-                    className="w-full"
-                  />
-                  <span className="ml-2 w-12 text-sm text-gray-600">
-                    {currentPoint.y}°
-                  </span>
-                </div>
-              </div>
-
-              <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1">
-                  Elbow
-                </label>
-                <div className="flex items-center">
-                  <input
-                    type="range"
-                    min="-180"
-                    max="180"
-                    value={currentPoint.z}
-                    onChange={(e) =>
-                      handlePositionChange("elbow", parseInt(e.target.value))
-                    }
-                    className="w-full"
-                  />
-                  <span className="ml-2 w-12 text-sm text-gray-600">
-                    {currentPoint.z}°
-                  </span>
-                </div>
-              </div>
-
-              <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1">
-                  Wrist 1
-                </label>
-                <div className="flex items-center">
-                  <input
-                    type="range"
-                    min="-180"
-                    max="180"
-                    value={currentPoint.roll}
-                    onChange={(e) =>
-                      handlePositionChange("wrist1", parseInt(e.target.value))
-                    }
-                    className="w-full"
-                  />
-                  <span className="ml-2 w-12 text-sm text-gray-600">
-                    {currentPoint.roll}°
-                  </span>
-                </div>
-              </div>
-
-              <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1">
-                  Wrist 2
-                </label>
-                <div className="flex items-center">
-                  <input
-                    type="range"
-                    min="-180"
-                    max="180"
-                    value={currentPoint.pitch}
-                    onChange={(e) =>
-                      handlePositionChange("wrist2", parseInt(e.target.value))
-                    }
-                    className="w-full"
-                  />
-                  <span className="ml-2 w-12 text-sm text-gray-600">
-                    {currentPoint.pitch}°
-                  </span>
-                </div>
-              </div>
-
-              <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1">
-                  Wrist 3
-                </label>
-                <div className="flex items-center">
-                  <input
-                    type="range"
-                    min="-180"
-                    max="180"
-                    value={currentPoint.yaw}
-                    onChange={(e) =>
-                      handlePositionChange("wrist3", parseInt(e.target.value))
-                    }
-                    className="w-full"
-                  />
-                  <span className="ml-2 w-12 text-sm text-gray-600">
-                    {currentPoint.yaw}°
-                  </span>
-                </div>
-              </div>
+              ))}
             </div>
           </div>
 
-          <div className="mt-6 flex space-x-4">
+          <div className="mt-4 sm:mt-6 flex flex-col sm:flex-row gap-2 sm:space-x-4">
             <button
               onClick={savePoint}
-              className="bg-blue-500 hover:bg-blue-600 text-white px-4 py-2 rounded-lg transition-colors"
+              className="bg-blue-500 hover:bg-blue-600 text-white px-4 py-2 rounded-lg transition-colors text-sm sm:text-base"
             >
               Save Point
             </button>
             <button
               onClick={resetTrajectory}
-              className="bg-red-500 hover:bg-red-600 text-white px-4 py-2 rounded-lg transition-colors"
+              className="bg-red-500 hover:bg-red-600 text-white px-4 py-2 rounded-lg transition-colors text-sm sm:text-base"
             >
               Reset
             </button>
           </div>
         </div>
 
-        <div className="bg-white rounded-lg shadow-md p-6 border border-gray-200">
-          <h3 className="text-lg font-semibold text-gray-700 mb-4">
+        <div className="bg-white rounded-lg shadow-md p-4 sm:p-6 border border-gray-200">
+          <h3 className="text-base sm:text-lg font-semibold text-gray-700 mb-3 sm:mb-4">
             Trajectory Points
           </h3>
 
-          {savedPoints.length === 0 ? (
-            <div className="text-gray-500 italic">No points saved yet</div>
+          {points.length === 0 ? (
+            <div className="text-gray-500 italic text-xs sm:text-base">
+              No points saved yet
+            </div>
           ) : (
-            <div className="space-y-2 mb-6 max-h-64 overflow-y-auto">
-              {savedPoints.map((point, index) => (
+            <div className="space-y-2 mb-4 sm:mb-6 max-h-40 sm:max-h-64 overflow-y-auto">
+              {points.map((point, index) => (
                 <div
                   key={index}
-                  className="p-2 bg-gray-50 border border-gray-200 rounded"
+                  className="p-2 bg-gray-50 border border-gray-200 rounded text-xs sm:text-base"
                 >
                   <span className="font-medium">Point {index + 1}:</span>{" "}
-                  {point}
+                  {`b=${point.x}, s=${point.y}, e=${point.z}, w1=${point.roll}, w2=${point.pitch}, w3=${point.yaw}`}
                 </div>
               ))}
             </div>
           )}
 
-          <div className="mt-6 flex flex-col space-y-4">
+          <div className="mt-4 sm:mt-6 flex flex-col gap-2">
             <button
               onClick={saveTrajectory}
               disabled={loading}
-              className="bg-teal-500 hover:bg-teal-600 text-white px-4 py-2 rounded-lg transition-colors disabled:bg-gray-400"
+              className="bg-teal-500 hover:bg-teal-600 text-white px-4 py-2 rounded-lg transition-colors disabled:bg-gray-400 text-sm sm:text-base"
             >
               {loading ? "Saving..." : "Save Trajectory"}
             </button>
 
             <button
               onClick={executeTrajectory}
-              disabled={loading || savedPoints.length === 0}
-              className="bg-blue-500 hover:bg-blue-600 text-white px-4 py-2 rounded-lg transition-colors disabled:bg-gray-400"
+              disabled={loading || points.length === 0}
+              className="bg-blue-500 hover:bg-blue-600 text-white px-4 py-2 rounded-lg transition-colors disabled:bg-gray-400 text-sm sm:text-base"
             >
               Execute Trajectory
             </button>
@@ -383,16 +327,14 @@ const CreateTrajectory = () => {
         </div>
       </div>
 
-      <div className="mt-6 bg-white rounded-lg shadow-md p-4 sm:p-6 border border-gray-200">
-        <h3 className="text-lg font-semibold text-gray-700 mb-2 sm:mb-4">
-          Robot Visualization
+      <div className="mt-4 sm:mt-6 bg-white rounded-lg shadow-md p-3 sm:p-4 md:p-6 border border-gray-200">
+        <h3 className="text-base sm:text-lg font-semibold text-gray-700 mb-2 sm:mb-4">
+          Visualization Trajectory
         </h3>
-        <div className="h-48 sm:h-64 bg-gray-100 flex items-center justify-center rounded-lg overflow-hidden">
-          <img
-            src={cobot_img.src}
-            alt="Robot Visualization"
-            className="w-full h-full object-contain"
-          />
+        <div className="h-56 sm:h-[500px] md:h-[650px] bg-gray-100 flex items-center justify-center rounded-lg overflow-hidden">
+          <div className="w-full h-full">
+            <Trajectory3DViewer points={points} />
+          </div>
         </div>
       </div>
     </main>
