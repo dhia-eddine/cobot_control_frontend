@@ -285,7 +285,7 @@ const Control = ({
         <div className="p-4 h-64 sm:h-80 md:h-96 bg-gray-50 flex flex-col items-center justify-center">
           {/* Robot visualization - responsive sizing */}
           <div className="text-center w-full h-full flex flex-col items-center justify-center">
-            <div className="w-[90%] h-[90%] bg-white border-4 border-gray-200 flex items-center justify-center mx-auto mb-4 shadow-inner overflow-hidden rounded-2xl">
+            <div className="w-[90%] h-full bg-white border-4 border-gray-200 flex items-center justify-center mx-auto mb-4 shadow-inner overflow-hidden rounded-2xl">
               <Trajectory3DViewer
                 points={
                   selectedTask

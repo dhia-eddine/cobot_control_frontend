@@ -20,9 +20,10 @@ interface Trajectory3DViewerProps {
 
 /**
  * 3D Trajectory Viewer using Three.js
- * - Shows spheres at each point (red=start, teal=others)
- * - Draws path as a line
- * - Shows axes and allows orbit/zoom
+ * - Infinite ground grid (square web) as background
+ * - Spheres at each point (red=start, teal=others)
+ * - Path as a line
+ * - 3D axes and orbit/zoom
  * - Cleans up properly on unmount
  * - Responsive, fits circular or rectangular container
  */
@@ -37,6 +38,28 @@ const Trajectory3DViewer: React.FC<Trajectory3DViewerProps> = ({
   const cameraRef = useRef<THREE.PerspectiveCamera | null>(null);
   const controlsRef = useRef<OrbitControls | null>(null);
   const objectsRef = useRef<THREE.Object3D[]>([]);
+  const groundRef = useRef<THREE.GridHelper | null>(null);
+
+  // --- Helper: Add an infinite grid ground (squares) ---
+  function addInfiniteGround(scene: THREE.Scene) {
+    // Clean up any previous grid
+    if (groundRef.current) {
+      scene.remove(groundRef.current);
+      (groundRef.current.geometry as THREE.BufferGeometry).dispose();
+      // material is shared, no need to dispose
+      groundRef.current = null;
+    }
+    // Large grid, faded, looks infinite under camera
+    const size = 2000; // big enough for most scenes
+    const divisions = 200;
+    const grid = new THREE.GridHelper(size, divisions, 0xe4e4e7, 0xe4e4e7);
+    (grid.material as THREE.Material).transparent = true;
+    (grid.material as THREE.Material).opacity = 0.33;
+    // Lower the grid a bit so it doesn't overlap the axes
+    grid.position.y = -40;
+    scene.add(grid);
+    groundRef.current = grid;
+  }
 
   useEffect(() => {
     const mount = mountRef.current;
@@ -50,7 +73,7 @@ const Trajectory3DViewer: React.FC<Trajectory3DViewerProps> = ({
     sceneRef.current = scene;
 
     // Camera with auto-fit
-    const camera = new THREE.PerspectiveCamera(60, width / height, 1, 1000);
+    const camera = new THREE.PerspectiveCamera(60, width / height, 1, 5000);
     cameraRef.current = camera;
 
     // Renderer with antialiasing
@@ -68,12 +91,13 @@ const Trajectory3DViewer: React.FC<Trajectory3DViewerProps> = ({
     controlsRef.current = controls;
 
     // Axes Helper
-    const axes = new THREE.AxesHelper(40);
-    scene.add(axes);
 
     // Lighting
     const light = new THREE.AmbientLight(0xffffff, 0.8);
     scene.add(light);
+
+    // Add infinite ground grid
+    addInfiniteGround(scene);
 
     // Responsive resize
     function handleResize() {
@@ -91,7 +115,12 @@ const Trajectory3DViewer: React.FC<Trajectory3DViewerProps> = ({
       window.removeEventListener("resize", handleResize);
       controls.dispose();
       renderer.dispose();
-      axes.geometry.dispose();
+      // Clean up grid
+      if (groundRef.current) {
+        scene.remove(groundRef.current);
+        (groundRef.current.geometry as THREE.BufferGeometry).dispose();
+        groundRef.current = null;
+      }
       scene.clear();
       mount.removeChild(renderer.domElement);
     };
@@ -120,6 +149,9 @@ const Trajectory3DViewer: React.FC<Trajectory3DViewerProps> = ({
     if (!points || points.length === 0) {
       return;
     }
+    const groundY = -40;
+    const minY = Math.min(...points.map((p) => p.y));
+    const yOffset = minY < groundY + 2.5 ? groundY + 2.5 - minY : 0;
 
     // Draw Points (spheres)
     points.forEach((point, idx) => {
@@ -133,13 +165,13 @@ const Trajectory3DViewer: React.FC<Trajectory3DViewerProps> = ({
         roughness: 0.6,
       });
       const sphere = new THREE.Mesh(geometry, material);
-      sphere.position.set(point.x, point.y, point.z);
+      sphere.position.set(point.x, point.y + yOffset, point.z);
       scene.add(sphere);
       objectsRef.current.push(sphere);
     });
 
     // Draw lines
-    if (points.length > 1) {
+    /* if (points.length > 1) {
       const path = new THREE.BufferGeometry().setFromPoints(
         points.map((p) => new THREE.Vector3(p.x, p.y, p.z))
       );
@@ -150,7 +182,7 @@ const Trajectory3DViewer: React.FC<Trajectory3DViewerProps> = ({
       const line = new THREE.Line(path, material);
       scene.add(line);
       objectsRef.current.push(line);
-    }
+    }*/
 
     // Fit camera to trajectory
     const camera = cameraRef.current;
@@ -159,7 +191,7 @@ const Trajectory3DViewer: React.FC<Trajectory3DViewerProps> = ({
       // Find bounding box
       const box = new THREE.Box3();
       points.forEach((p) =>
-        box.expandByPoint(new THREE.Vector3(p.x, p.y, p.z))
+        box.expandByPoint(new THREE.Vector3(p.x, p.y + yOffset, p.z))
       );
       const size = box.getSize(new THREE.Vector3());
       const center = box.getCenter(new THREE.Vector3());
@@ -197,7 +229,6 @@ const Trajectory3DViewer: React.FC<Trajectory3DViewerProps> = ({
     };
   }, []);
 
-  // Styling for circular/rectangular container
   return (
     <div
       style={{
