@@ -5,6 +5,7 @@ import axios from "axios";
 import { Play, Pause, Square, List, Plus } from "lucide-react";
 import cobot_img from "@/lib/images/cobot_img.png";
 import { KpiSummary } from "./types";
+import Trajectory3DViewer from "@/components/Trajectory3DViewer";
 
 // Required types
 interface TrajectoryPoint {
@@ -283,17 +284,15 @@ const Control = ({
 
         <div className="p-4 h-64 sm:h-80 md:h-96 bg-gray-50 flex flex-col items-center justify-center">
           {/* Robot visualization - responsive sizing */}
-          <div className="text-center">
-            <div className="w-48 h-48 sm:w-56 sm:h-56 md:w-64 md:h-64 bg-white rounded-full border-4 border-gray-200 flex items-center justify-center mx-auto mb-4 shadow-inner">
-              <img
-                src={cobot_img.src}
-                alt="Robot visualization"
-                className="max-h-full max-w-full"
-                onError={(e) => {
-                  e.currentTarget.onerror = null;
-                  e.currentTarget.src =
-                    "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIyMDAiIGhlaWdodD0iMjAwIiB2aWV3Qm94PSIwIDAgMjAwIDIwMCI+PGNpcmNsZSBjeD0iMTAwIiBjeT0iMTAwIiByPSI5MCIgZmlsbD0iI2YwZjBmMCIgc3Ryb2tlPSIjZGRkIiBzdHJva2Utd2lkdGg9IjQiLz48Y2lyY2xlIGN4PSI3MCIgY3k9IjgwIiByPSIxMCIgZmlsbD0iIzAwOTk5OSIvPjxjaXJjbGUgY3g9IjEzMCIgY3k9IjgwIiByPSIxMCIgZmlsbD0iIzAwOTk5OSIvPjxwYXRoIGQ9Ik03MCwxMzAgQzkwLDE1MCAxMTAsMTUwIDEzMCwxMzAiIHN0cm9rZT0iIzAwOTk5OSIgc3Ryb2tlLXdpZHRoPSI0IiBmaWxsPSJub25lIi8+PC9zdmc+";
-                }}
+          <div className="text-center w-full h-full flex flex-col items-center justify-center">
+            <div className="w-[90%] h-[90%] bg-white border-4 border-gray-200 flex items-center justify-center mx-auto mb-4 shadow-inner overflow-hidden rounded-2xl">
+              <Trajectory3DViewer
+                points={
+                  selectedTask
+                    ? trajectories.find((t) => t.name === selectedTask)
+                        ?.configuration || []
+                    : []
+                }
               />
             </div>
             {selectedTask ? (

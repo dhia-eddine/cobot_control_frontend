@@ -33,7 +33,8 @@
     "schema-dts": "^1.1.5",
     "socket.io-client": "^4.8.1",
     "tailwind-merge": "^3.0.2",
-    "three": "^0.175.0"
+    "three": "^0.175.0",
+    "three-stdlib": "^2.35.15"
   },
   "devDependencies": {
     "@eslint/eslintrc": "^3",
