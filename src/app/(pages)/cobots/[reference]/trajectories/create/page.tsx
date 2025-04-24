@@ -248,20 +248,42 @@ const CreateTrajectory = () => {
                   <label className="block text-xs sm:text-sm font-medium text-gray-700 mb-1">
                     {label}
                   </label>
-                  <div className="flex items-center">
-                    <input
-                      type="range"
-                      min={min}
-                      max={max}
-                      value={value}
-                      onChange={(e) =>
-                        handlePositionChange(joint, parseInt(e.target.value))
-                      }
-                      className="w-full"
-                    />
-                    <span className="ml-2 w-10 sm:w-12 text-xs sm:text-sm text-gray-600">
-                      {value}°
-                    </span>
+                  <div className="flex items-center space-x-2">
+                    <div className="flex-grow flex items-center">
+                      <input
+                        type="range"
+                        min={min}
+                        max={max}
+                        step="0.01"
+                        value={value}
+                        onChange={(e) =>
+                          handlePositionChange(
+                            joint,
+                            parseFloat(e.target.value)
+                          )
+                        }
+                        className="w-full"
+                      />
+                    </div>
+                    <div className="flex items-center space-x-2">
+                      <input
+                        type="number"
+                        min={min}
+                        max={max}
+                        step="0.01"
+                        value={value}
+                        onChange={(e) =>
+                          handlePositionChange(
+                            joint,
+                            parseFloat(e.target.value)
+                          )
+                        }
+                        className="w-20 text-xs sm:text-sm text-gray-600 border rounded p-1"
+                      />
+                      <span className="text-xs sm:text-sm text-gray-600">
+                        °
+                      </span>
+                    </div>
                   </div>
                 </div>
               ))}

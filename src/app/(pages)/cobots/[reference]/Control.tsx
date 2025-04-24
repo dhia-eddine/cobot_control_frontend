@@ -81,7 +81,6 @@ const Control = ({
       );
       setStatus("Running");
       if (!isGeneratingKpis) {
-        startRealTimeUpdates();
       }
     } catch (err) {
       setError("Failed to start cobot. Please try again.");
@@ -139,10 +138,6 @@ const Control = ({
           },
         }
       );
-      setStatus("Running");
-      if (!isGeneratingKpis) {
-        startRealTimeUpdates();
-      }
     } catch (err) {
       setError("Failed to execute trajectory. Please try again.");
       console.error("Error executing trajectory:", err);

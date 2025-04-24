@@ -41,6 +41,11 @@ const Report: React.FC<ReportProps> = ({
   // Create refs for the grid of charts
   const chartsRef = useRef<HTMLDivElement>(null);
 
+  const sortByDate = (arr: { date: string }[]) =>
+    arr
+      .slice()
+      .sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime());
+
   // Filter data by date range
   const filteredData = kpiData.filter((item) => {
     if (!startDate || !endDate) return true;
@@ -231,6 +236,11 @@ const Report: React.FC<ReportProps> = ({
     );
   };
 
+  const sortedOperationTimeChartData = sortByDate(operationTimeChartData);
+  const sortedGlueUsageChartData = sortByDate(glueUsageChartData);
+  const sortedEfficiencyData = sortByDate(efficiencyData);
+  const sortedAvgGluePerPieceData = sortByDate(avgGluePerPieceData);
+
   if (!open) return null;
 
   return (
@@ -286,7 +296,7 @@ const Report: React.FC<ReportProps> = ({
             </div>
             <div style={{ width: "100%", minHeight: 200, height: 220 }}>
               <ResponsiveContainer width="100%" height="100%">
-                <BarChart data={operationTimeChartData}>
+                <BarChart data={sortedOperationTimeChartData}>
                   <CartesianGrid strokeDasharray="3 3" />
                   <XAxis dataKey="date" />
                   <YAxis
@@ -318,7 +328,7 @@ const Report: React.FC<ReportProps> = ({
             </div>
             <div style={{ width: "100%", minHeight: 200, height: 220 }}>
               <ResponsiveContainer width="100%" height="100%">
-                <BarChart data={glueUsageChartData}>
+                <BarChart data={sortedGlueUsageChartData}>
                   <CartesianGrid strokeDasharray="3 3" />
                   <XAxis dataKey="date" />
                   <YAxis
@@ -346,7 +356,7 @@ const Report: React.FC<ReportProps> = ({
             </div>
             <div style={{ width: "100%", minHeight: 200, height: 220 }}>
               <ResponsiveContainer width="100%" height="100%">
-                <LineChart data={efficiencyData}>
+                <LineChart data={sortedEfficiencyData}>
                   <CartesianGrid strokeDasharray="3 3" />
                   <XAxis dataKey="date" />
                   <YAxis
@@ -380,7 +390,7 @@ const Report: React.FC<ReportProps> = ({
             </div>
             <div style={{ width: "100%", minHeight: 200, height: 220 }}>
               <ResponsiveContainer width="100%" height="100%">
-                <LineChart data={avgGluePerPieceData}>
+                <LineChart data={sortedAvgGluePerPieceData}>
                   <CartesianGrid strokeDasharray="3 3" />
                   <XAxis dataKey="date" />
                   <YAxis

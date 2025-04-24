@@ -150,16 +150,19 @@ const KpiDashboard = ({
     }
   };
 
-  // Process the data for visualization
+  // Always sort the raw data by startDate ascending for charts
+  const sortedData = [...data].sort(
+    (a, b) => new Date(a.startDate).getTime() - new Date(b.startDate).getTime()
+  );
 
   // 1. Calculate total quantity of glue used
-  const totalGlueUsed = data.reduce(
+  const totalGlueUsed = sortedData.reduce(
     (sum, item) => sum + item.quantityGlueUsed,
     0
   );
 
   // 2. Calculate total operating time
-  const totalOperatingTimeMinutes = data.reduce((sum, item) => {
+  const totalOperatingTimeMinutes = sortedData.reduce((sum, item) => {
     const start = new Date(item.startDate);
     const end = new Date(item.endDate);
     return sum + (end.getTime() - start.getTime()) / (1000 * 60);
@@ -176,7 +179,7 @@ const KpiDashboard = ({
   };
 
   // 3. Extract spraying time (assuming it's already in minutes from the data)
-  const totalSprayingHours = data.reduce((sum, item) => {
+  const totalSprayingHours = sortedData.reduce((sum, item) => {
     const sprayDate = new Date(item.sprayingTime);
     const hours = sprayDate.getUTCHours();
     const minutes = sprayDate.getUTCMinutes();
@@ -187,15 +190,14 @@ const KpiDashboard = ({
 
   // 4. Calculate average time per piece (assuming each record represents one piece)
   const avgTimePerPiece =
-    data.length > 0 ? totalOperatingTimeMinutes / data.length : 0;
+    sortedData.length > 0 ? totalOperatingTimeMinutes / sortedData.length : 0;
 
   // Function to group data by time period (day, month, year) or show all data
   const getGroupedData = (periodType: string | null) => {
-    // If no period type is selected, prepare data by day (default behavior)
     if (periodType === null) {
       // 5. Prepare data for operation time chart by day (original implementation)
       const operationTimeByDay: Record<string, number> = {};
-      data.forEach((item) => {
+      sortedData.forEach((item) => {
         const date = new Date(item.startDate).toLocaleDateString();
         if (!operationTimeByDay[date]) {
           operationTimeByDay[date] = 0;
@@ -206,16 +208,16 @@ const KpiDashboard = ({
           (end.getTime() - start.getTime()) / (1000 * 60);
       });
 
-      const operationTimeChartData = Object.keys(operationTimeByDay).map(
-        (date) => ({
+      const operationTimeChartData = Object.keys(operationTimeByDay)
+        .sort((a, b) => new Date(a).getTime() - new Date(b).getTime())
+        .map((date) => ({
           date,
           minutes: operationTimeByDay[date],
-        })
-      );
+        }));
 
       // 6. Prepare data for glue usage chart (original implementation)
       const glueUsageByDay: Record<string, number> = {};
-      data.forEach((item) => {
+      sortedData.forEach((item) => {
         const date = new Date(item.startDate).toLocaleDateString();
         if (!glueUsageByDay[date]) {
           glueUsageByDay[date] = 0;
@@ -223,10 +225,12 @@ const KpiDashboard = ({
         glueUsageByDay[date] += item.quantityGlueUsed;
       });
 
-      const glueUsageChartData = Object.keys(glueUsageByDay).map((date) => ({
-        date,
-        glueUsed: glueUsageByDay[date],
-      }));
+      const glueUsageChartData = Object.keys(glueUsageByDay)
+        .sort((a, b) => new Date(a).getTime() - new Date(b).getTime())
+        .map((date) => ({
+          date,
+          glueUsed: glueUsageByDay[date],
+        }));
 
       return { operationTimeChartData, glueUsageChartData };
     }
@@ -235,7 +239,7 @@ const KpiDashboard = ({
     const operationTimeByPeriod: Record<string, number> = {};
     const glueUsageByPeriod: Record<string, number> = {};
 
-    data.forEach((item) => {
+    sortedData.forEach((item) => {
       const date = new Date(item.startDate);
       let periodKey: string;
 
@@ -265,18 +269,27 @@ const KpiDashboard = ({
       glueUsageByPeriod[periodKey] += item.quantityGlueUsed;
     });
 
-    // Convert to chart data format
-    const operationTimeChartData = Object.keys(operationTimeByPeriod).map(
-      (period) => ({
+    // Sort keys as dates/months/years
+    const sortFn = (a: string, b: string) => {
+      if (periodType === "year") {
+        return parseInt(a) - parseInt(b);
+      }
+      return new Date(a).getTime() - new Date(b).getTime();
+    };
+
+    const operationTimeChartData = Object.keys(operationTimeByPeriod)
+      .sort(sortFn)
+      .map((period) => ({
         date: period,
         minutes: operationTimeByPeriod[period],
-      })
-    );
+      }));
 
-    const glueUsageChartData = Object.keys(glueUsageByPeriod).map((period) => ({
-      date: period,
-      glueUsed: glueUsageByPeriod[period],
-    }));
+    const glueUsageChartData = Object.keys(glueUsageByPeriod)
+      .sort(sortFn)
+      .map((period) => ({
+        date: period,
+        glueUsed: glueUsageByPeriod[period],
+      }));
 
     return { operationTimeChartData, glueUsageChartData };
   };
@@ -287,9 +300,8 @@ const KpiDashboard = ({
 
   // Group efficiency data by period for the line chart or show all data
   const getEfficiencyData = (periodType: string | null) => {
-    // If no period type is selected, use the original efficiency data format
     if (periodType === null) {
-      return data.map((item, index) => {
+      return sortedData.map((item, index) => {
         // Calculate efficiency based on glue usage and operation time
         const start = new Date(item.startDate);
         const end = new Date(item.endDate);
@@ -309,11 +321,10 @@ const KpiDashboard = ({
       });
     }
 
-    // If a period is selected, group by that period
     const efficiencyByPeriod: Record<string, { total: number; count: number }> =
       {};
 
-    data.forEach((item) => {
+    sortedData.forEach((item) => {
       const date = new Date(item.startDate);
       let periodKey: string;
 
@@ -348,14 +359,24 @@ const KpiDashboard = ({
       efficiencyByPeriod[periodKey].count += 1;
     });
 
+    // Sort keys as dates/months/years
+    const sortFn = (a: string, b: string) => {
+      if (periodType === "year") {
+        return parseInt(a) - parseInt(b);
+      }
+      return new Date(a).getTime() - new Date(b).getTime();
+    };
+
     // Calculate averages and format for chart
-    return Object.keys(efficiencyByPeriod).map((period, index) => ({
-      id: index + 1,
-      date: period,
-      efficiency: Math.round(
-        efficiencyByPeriod[period].total / efficiencyByPeriod[period].count
-      ),
-    }));
+    return Object.keys(efficiencyByPeriod)
+      .sort(sortFn)
+      .map((period, index) => ({
+        id: index + 1,
+        date: period,
+        efficiency: Math.round(
+          efficiencyByPeriod[period].total / efficiencyByPeriod[period].count
+        ),
+      }));
   };
 
   const efficiencyData = getEfficiencyData(activeTab);
@@ -411,7 +432,7 @@ const KpiDashboard = ({
             Number of Produced Pieces
           </div>
           <div className="text-2xl font-semibold text-gray-700">
-            {data.length}
+            {sortedData.length}
           </div>
         </div>
 
@@ -516,7 +537,6 @@ const KpiDashboard = ({
                 <div className="text-sm font-medium text-gray-700 mb-2">
                   {getPeriodTitle("Operation Time")}
                 </div>
-                {/* Increased height from h-64 to h-72 */}
                 <div className="bg-gray-50 p-4 rounded-lg h-72">
                   <ResponsiveContainer width="100%" height="100%">
                     <BarChart data={operationTimeChartData}>
@@ -551,7 +571,6 @@ const KpiDashboard = ({
                 <div className="text-sm font-medium text-gray-700 mb-2">
                   {getPeriodTitle("Efficiency Metrics")}
                 </div>
-                {/* Increased height from h-64 to h-72 */}
                 <div className="bg-gray-50 p-4 rounded-lg h-72">
                   <ResponsiveContainer width="100%" height="100%">
                     <LineChart data={efficiencyData}>
@@ -607,7 +626,6 @@ const KpiDashboard = ({
                 <div className="text-sm font-medium text-gray-700 mb-2">
                   Glue Usage
                 </div>
-                {/* Increased height from h-64 to h-72 */}
                 <div className="bg-gray-50 p-4 rounded-lg h-72">
                   <ResponsiveContainer width="100%" height="100%">
                     <LineChart
@@ -615,7 +633,7 @@ const KpiDashboard = ({
                         // Calculate average glue used per piece by period (day/month/year)
                         const glueUsageByPeriod: Record<string, number> = {};
                         const piecesByPeriod: Record<string, number> = {};
-                        data.forEach((item) => {
+                        sortedData.forEach((item) => {
                           const date = new Date(item.startDate);
                           let periodKey: string;
                           if (activeTab === "day" || !activeTab) {
@@ -636,16 +654,24 @@ const KpiDashboard = ({
                           glueUsageByPeriod[periodKey] += item.quantityGlueUsed;
                           piecesByPeriod[periodKey] += 1;
                         });
-                        return Object.keys(glueUsageByPeriod).map((period) => ({
-                          period,
-                          avgGluePerPiece:
-                            piecesByPeriod[period] > 0
-                              ? glueUsageByPeriod[period] /
-                                piecesByPeriod[period]
-                              : 0,
-                          glueUsed: glueUsageByPeriod[period],
-                          pieces: piecesByPeriod[period],
-                        }));
+                        const sortFn = (a: string, b: string) => {
+                          if (activeTab === "year") {
+                            return parseInt(a) - parseInt(b);
+                          }
+                          return new Date(a).getTime() - new Date(b).getTime();
+                        };
+                        return Object.keys(glueUsageByPeriod)
+                          .sort(sortFn)
+                          .map((period) => ({
+                            period,
+                            avgGluePerPiece:
+                              piecesByPeriod[period] > 0
+                                ? glueUsageByPeriod[period] /
+                                  piecesByPeriod[period]
+                                : 0,
+                            glueUsed: glueUsageByPeriod[period],
+                            pieces: piecesByPeriod[period],
+                          }));
                       })()}
                     >
                       <CartesianGrid strokeDasharray="3 3" />
@@ -690,7 +716,6 @@ const KpiDashboard = ({
                 <div className="text-sm font-medium text-gray-700 mb-2">
                   {getPeriodTitle("Glue Usage")}
                 </div>
-                {/* Increased height from h-64 to h-72 */}
                 <div className="bg-gray-50 p-4 rounded-lg h-72">
                   <ResponsiveContainer width="100%" height="100%">
                     <BarChart data={glueUsageChartData}>
@@ -734,7 +759,7 @@ const KpiDashboard = ({
 
         <div className="p-4">
           <div className="flex flex-col space-y-3">
-            {data
+            {sortedData
               .slice(-4)
               .reverse()
               .map((item, index) => {
@@ -765,34 +790,11 @@ const KpiDashboard = ({
                 );
               })}
 
-            {/* Additional simulated activities */}
-            <div className="flex items-center">
-              <div className="flex-shrink-0 h-10 w-10 rounded-full bg-green-100 flex items-center justify-center">
-                <Check size={18} className="text-green-600" />
+            {sortedData.length === 0 && (
+              <div className="text-sm text-gray-500">
+                No recent activities available.
               </div>
-              <div className="ml-3">
-                <div className="text-sm font-medium text-gray-900">
-                  Task completed: Assembly line 1
-                </div>
-                <div className="text-xs text-gray-500">
-                  {new Date().toLocaleString()}
-                </div>
-              </div>
-            </div>
-
-            <div className="flex items-center">
-              <div className="flex-shrink-0 h-10 w-10 rounded-full bg-red-100 flex items-center justify-center">
-                <AlertTriangle size={18} className="text-red-600" />
-              </div>
-              <div className="ml-3">
-                <div className="text-sm font-medium text-gray-900">
-                  Alert: temperature is high
-                </div>
-                <div className="text-xs text-gray-500">
-                  {new Date(Date.now() - 1800000).toLocaleString()}
-                </div>
-              </div>
-            </div>
+            )}
           </div>
         </div>
       </div>
@@ -811,7 +813,7 @@ const KpiDashboard = ({
       <Report
         open={showReportModal}
         onClose={() => setShowReportModal(false)}
-        kpiData={data}
+        kpiData={sortedData}
         kpiSummary={props.kpiSummary}
         startDate={reportStart}
         endDate={reportEnd}

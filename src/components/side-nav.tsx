@@ -28,7 +28,7 @@ const SideNav = () => {
     <div className="md:w-60 bg-white h-screen flex-1 fixed border-r border-zinc-200 hidden md:flex">
       <div className="flex flex-col space-y-6 w-full">
         <Link
-          href="/"
+          href="/cobots"
           className="flex flex-row items-center justify-center md:justify-start md:px-6 border-b border-zinc-200 h-16 w-full"
         >
           <div className="w-44 h-auto py-2">
