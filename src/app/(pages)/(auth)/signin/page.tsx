@@ -6,6 +6,7 @@ import Link from "next/link";
 import { Eye, EyeOff, Mail, Lock, LogIn } from "lucide-react";
 import "../../../globals.css";
 import logo from "@/lib/images/logo.jpg";
+import { API_CONFIG } from "@/configs";
 
 const LoginPage = () => {
   const router = useRouter();
@@ -21,7 +22,7 @@ const LoginPage = () => {
     setError("");
 
     try {
-      const response = await fetch(`http://localhost:3000/auth/sign-in`, {
+      const response = await fetch(`${API_CONFIG.API_URL}/auth/sign-in`, {
         method: "POST",
         headers: {
           "Content-Type": "application/json",

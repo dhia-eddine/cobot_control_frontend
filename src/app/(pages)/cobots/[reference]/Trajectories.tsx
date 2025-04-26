@@ -2,6 +2,7 @@
 import Link from "next/link";
 import axios from "axios";
 import { Plus, Trash2, List } from "lucide-react";
+import { API_CONFIG } from "@/configs";
 
 interface TrajectoryPoint {
   x: number;
@@ -37,7 +38,7 @@ const Trajectories = ({
     if (window.confirm("Are you sure you want to delete this trajectory?")) {
       try {
         await axios.delete(
-          `http://localhost:3000/cobots/${cobotReference}/trajectories/${id}`,
+          `${API_CONFIG.API_URL}/cobots/${cobotReference}/trajectories/${id}`,
           {
             headers: {
               Authorization: `Bearer ${localStorage.getItem("access_token")}`,

@@ -27,6 +27,7 @@ import {
 } from "recharts";
 import { KpiSummary, Kpi } from "./types";
 import Report from "../../../../components/report/Report";
+import { API_CONFIG } from "@/configs";
 
 interface KpiDashboardProps {
   cobotReference: string;
@@ -56,7 +57,7 @@ const KpiDashboard = ({
     try {
       setIsLoading(true);
       const response = await fetch(
-        `http://localhost:3000/cobots/${cobotReference}/kpis`,
+        `${API_CONFIG.API_URL}/cobots/${cobotReference}/kpis`,
         {
           headers: {
             Authorization: `Bearer ${localStorage.getItem("access_token")}`,
@@ -79,7 +80,7 @@ const KpiDashboard = ({
   const startRealTimeUpdates = async () => {
     try {
       const response = await fetch(
-        `http://localhost:3000/cobots/${cobotReference}/kpis-real-time`,
+        `${API_CONFIG.API_URL}/cobots/${cobotReference}/kpis-real-time`,
         {
           headers: {
             Authorization: `Bearer ${localStorage.getItem("access_token")}`,
@@ -107,7 +108,7 @@ const KpiDashboard = ({
   const stopRealTimeUpdates = async () => {
     try {
       const response = await fetch(
-        `http://localhost:3000/cobots/${cobotReference}/kpis-real-time/stop`,
+        `${API_CONFIG.API_URL}/cobots/${cobotReference}/kpis-real-time/stop`,
         {
           headers: {
             Authorization: `Bearer ${localStorage.getItem("access_token")}`,

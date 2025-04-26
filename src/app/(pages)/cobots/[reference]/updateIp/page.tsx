@@ -5,6 +5,7 @@ import { useRouter, useParams } from "next/navigation";
 import Link from "next/link";
 import { ArrowLeft, Save } from "lucide-react";
 import axios from "axios";
+import { API_CONFIG } from "@/configs";
 
 interface Cobot {
   reference: string;
@@ -39,7 +40,7 @@ const UpdateCobotIp = () => {
           return;
         }
         const res = await axios.get<Cobot>(
-          `http://localhost:3000/cobots/${reference}`,
+          `${API_CONFIG.API_URL}/cobots/${reference}`,
           {
             headers: { Authorization: `Bearer ${token}` },
           }
@@ -75,7 +76,7 @@ const UpdateCobotIp = () => {
       }
       // Use POST to match your backend
       await axios.post(
-        `http://localhost:3000/cobots/${reference}/ip`,
+        `${API_CONFIG.API_URL}/cobots/${reference}/ip`,
         { ipAddress },
         { headers: { Authorization: `Bearer ${token}` } }
       );

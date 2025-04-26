@@ -17,6 +17,7 @@ import {
 } from "lucide-react";
 import axios from "axios";
 import cobot_img from "@/lib/images/cobot_img.png";
+import { API_CONFIG } from "@/configs";
 
 interface Cobot {
   reference: string;
@@ -61,7 +62,7 @@ const CobotList: NextPage = () => {
       try {
         setLoading(true);
         const response = await axios.get<PaginationResponse>(
-          `http://localhost:3000/cobots?page=${page}&limit=${limit}`,
+          `${API_CONFIG.API_URL}/cobots?page=${page}&limit=${limit}`,
           {
             headers: {
               Authorization: `Bearer ${localStorage.getItem("access_token")}`,
@@ -105,7 +106,7 @@ const CobotList: NextPage = () => {
   const handleDeleteCobot = async (reference: string) => {
     if (window.confirm("Are you sure you want to delete this cobot?")) {
       try {
-        await axios.delete(`http://localhost:3000/cobots/${reference}`, {
+        await axios.delete(`${API_CONFIG.API_URL}/cobots/${reference}`, {
           headers: {
             Authorization: `Bearer ${localStorage.getItem("access_token")}`,
           },

@@ -8,6 +8,7 @@ import { useRouter } from "next/navigation";
 import "../../globals.css";
 import CreateUserModal from "@/components/users/CreateUserModal";
 import EditUserModal from "@/components/users/EditUserModal";
+import { API_CONFIG } from "@/configs";
 
 interface User {
   id: number;
@@ -39,7 +40,7 @@ const UserManagement = () => {
   const fetchUsers = async () => {
     try {
       setLoading(true);
-      const response = await axios.get("http://localhost:3000/users", {
+      const response = await axios.get(`${API_CONFIG.API_URL}/users`, {
         headers: {
           Authorization: `Bearer ${localStorage.getItem("access_token")}`,
         },
@@ -64,7 +65,7 @@ const UserManagement = () => {
   const handleDeleteUser = async (id: number) => {
     if (window.confirm("Are you sure you want to delete this user?")) {
       try {
-        await axios.delete(`http://localhost:3000/users/${id}`, {
+        await axios.delete(`${API_CONFIG.API_URL}/users/${id}`, {
           headers: {
             Authorization: `Bearer ${localStorage.getItem("access_token")}`,
           },

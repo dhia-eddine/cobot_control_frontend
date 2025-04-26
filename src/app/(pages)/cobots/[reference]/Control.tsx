@@ -6,6 +6,7 @@ import { Play, Pause, Square, List, Plus } from "lucide-react";
 import cobot_img from "@/lib/images/cobot_img.png";
 import { KpiSummary } from "./types";
 import Trajectory3DViewer from "@/components/Trajectory3DViewer";
+import { API_CONFIG } from "@/configs";
 
 // Required types
 interface TrajectoryPoint {
@@ -71,7 +72,7 @@ const Control = ({
   const handleStart = async () => {
     try {
       await axios.post(
-        `http://localhost:3000/cobots/${cobotReference}/start`,
+        `${API_CONFIG.API_URL}/cobots/${cobotReference}/start`,
         { speed },
         {
           headers: {
@@ -91,7 +92,7 @@ const Control = ({
   const handleStop = async () => {
     try {
       await axios.post(
-        `http://localhost:3000/cobots/${cobotReference}/stop`,
+        `${API_CONFIG.API_URL}/cobots/${cobotReference}/stop`,
         {},
         {
           headers: {
@@ -112,7 +113,7 @@ const Control = ({
   const handlePause = async () => {
     try {
       await axios.post(
-        `http://localhost:3000/cobots/${cobotReference}/pause`,
+        `${API_CONFIG.API_URL}/cobots/${cobotReference}/pause`,
         {},
         {
           headers: {
@@ -130,7 +131,7 @@ const Control = ({
   const handleExecuteTrajectory = async (trajectoryId: number) => {
     try {
       await axios.post(
-        `http://localhost:3000/cobots/${cobotReference}/trajectories/${trajectoryId}/execute`,
+        `${API_CONFIG.API_URL}/cobots/${cobotReference}/trajectories/${trajectoryId}/execute`,
         {},
         {
           headers: {

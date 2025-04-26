@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from "react";
 import axios from "axios";
+import { API_CONFIG } from "@/configs";
 
 interface User {
   id: number;
@@ -70,7 +71,7 @@ export const EditUserModal: React.FC<EditUserModalProps> = ({
       };
 
       const response = await axios.post(
-        `http://localhost:3000/users/${currentUser.id}`,
+        `${API_CONFIG.API_URL}/users/${currentUser.id}`,
         updateData,
         {
           headers: {
@@ -83,7 +84,7 @@ export const EditUserModal: React.FC<EditUserModalProps> = ({
 
       if (formData.role !== currentUser.role) {
         const roleResponse = await axios.post(
-          `http://localhost:3000/users/${currentUser.id}/role`,
+          `${API_CONFIG.API_URL}/users/${currentUser.id}/role`,
           { role: formData.role },
           {
             headers: {

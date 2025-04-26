@@ -6,6 +6,7 @@ import { PlusCircle, Trash2, Edit, Search } from "lucide-react";
 import axios from "axios";
 import { useRouter } from "next/navigation";
 import "../../globals.css";
+import { API_CONFIG } from "@/configs";
 
 interface User {
   id: number;
@@ -53,7 +54,7 @@ const KpiMonitoring = () => {
   const fetchUsers = async () => {
     try {
       setLoading(true);
-      const response = await axios.get("http://localhost:3000/users", {
+      const response = await axios.get(`${API_CONFIG.API_URL}/users`, {
         headers: {
           Authorization: `Bearer ${localStorage.getItem("access_token")}`,
         },
@@ -79,7 +80,7 @@ const KpiMonitoring = () => {
   const handleDeleteUser = async (id: number) => {
     if (window.confirm("Are you sure you want to delete this user?")) {
       try {
-        await axios.delete(`http://localhost:3000/users/${id}`, {
+        await axios.delete(`${API_CONFIG.API_URL}/users/${id}`, {
           headers: {
             Authorization: `Bearer ${localStorage.getItem("access_token")}`,
           },
@@ -97,7 +98,7 @@ const KpiMonitoring = () => {
       // Since there's no dedicated endpoint for admin user creation,
       // we'll use the register endpoint and then update role if needed
       const response = await axios.post(
-        "http://localhost:3000/auth/register",
+        `${API_CONFIG.API_URL}/auth/register`,
         {
           name: formData.name,
           email: formData.email,
@@ -117,7 +118,7 @@ const KpiMonitoring = () => {
         // Assuming there's an endpoint to update user role
         // If not, you'll need to implement this on the backend
         const updateResponse = await axios.patch(
-          `http://localhost:3000/users/${newUser.id}/role`,
+          `${API_CONFIG.API_URL}/users/${newUser.id}/role`,
           { role: "admin" },
           {
             headers: {
@@ -149,7 +150,7 @@ const KpiMonitoring = () => {
       };
 
       const response = await axios.patch(
-        `http://localhost:3000/users/${currentUser.id}`,
+        `${API_CONFIG.API_URL}/users/${currentUser.id}`,
         updateData,
         {
           headers: {
@@ -163,7 +164,7 @@ const KpiMonitoring = () => {
       // Update role if changed (assuming there's a separate endpoint for role updates)
       if (formData.role !== currentUser.role) {
         const roleResponse = await axios.patch(
-          `http://localhost:3000/users/${currentUser.id}/role`,
+          `${API_CONFIG.API_URL}/users/${currentUser.id}/role`,
           { role: formData.role },
           {
             headers: {

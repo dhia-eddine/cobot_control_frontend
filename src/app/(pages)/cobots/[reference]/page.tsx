@@ -11,6 +11,7 @@ import { Cobot, Trajectory, KpiSummary } from "./types";
 import Control from "./Control";
 import KpiMonitoring from "./KpiMonitoring";
 import Trajectories from "./Trajectories";
+import { API_CONFIG } from "@/configs";
 
 const CobotDetails = () => {
   // Extract cobotReference from URL parameters
@@ -40,7 +41,7 @@ const CobotDetails = () => {
 
         // Fetch cobot details
         const cobotResponse = await axios.get(
-          `http://localhost:3000/cobots/${cobotReference}`,
+          `${API_CONFIG.API_URL}/cobots/${cobotReference}`,
           {
             headers: {
               Authorization: `Bearer ${localStorage.getItem("access_token")}`,
@@ -51,7 +52,7 @@ const CobotDetails = () => {
 
         // Fetch KPI summary
         const kpiResponse = await axios.get(
-          `http://localhost:3000/cobots/${cobotReference}/kpis/summary`,
+          `${API_CONFIG.API_URL}/cobots/${cobotReference}/kpis/summary`,
           {
             headers: {
               Authorization: `Bearer ${localStorage.getItem("access_token")}`,
@@ -62,7 +63,7 @@ const CobotDetails = () => {
 
         // Fetch trajectories
         const trajectoriesResponse = await axios.get(
-          `http://localhost:3000/cobots/${cobotReference}/trajectories`,
+          `${API_CONFIG.API_URL}/cobots/${cobotReference}/trajectories`,
           {
             headers: {
               Authorization: `Bearer ${localStorage.getItem("access_token")}`,
@@ -95,7 +96,7 @@ const CobotDetails = () => {
   const fetchKpisum = async () => {
     try {
       const kpiResponse = await axios.get(
-        `http://localhost:3000/cobots/${cobotReference}/kpis/summary`,
+        `${API_CONFIG.API_URL}/cobots/${cobotReference}/kpis/summary`,
         {
           headers: {
             Authorization: `Bearer ${localStorage.getItem("access_token")}`,
@@ -112,7 +113,7 @@ const CobotDetails = () => {
   const startRealTimeUpdates = async () => {
     try {
       await axios.get(
-        `http://localhost:3000/cobots/${cobotReference}/kpis-summary-real-time`,
+        `${API_CONFIG.API_URL}/cobots/${cobotReference}/kpis-summary-real-time`,
         {
           headers: {
             Authorization: `Bearer ${localStorage.getItem("access_token")}`,
@@ -132,7 +133,7 @@ const CobotDetails = () => {
   const stopRealTimeUpdates = async () => {
     try {
       await axios.get(
-        `http://localhost:3000/cobots/${cobotReference}/kpis-summary-real-time/stop`,
+        `${API_CONFIG.API_URL}/cobots/${cobotReference}/kpis-summary-real-time/stop`,
         {
           headers: {
             Authorization: `Bearer ${localStorage.getItem("access_token")}`,
@@ -182,7 +183,7 @@ const CobotDetails = () => {
   const handleSelectTask = async (trajectoryId: number, name: string) => {
     try {
       await axios.post(
-        `http://localhost:3000/cobots/${cobotReference}/trajectories/${trajectoryId}/execute`,
+        `${API_CONFIG.API_URL}/cobots/${cobotReference}/trajectories/${trajectoryId}/execute`,
         {},
         {
           headers: {

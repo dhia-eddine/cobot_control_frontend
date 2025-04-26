@@ -4,6 +4,7 @@ import { useRouter, useParams } from "next/navigation";
 import axios from "axios";
 import Link from "next/link";
 import dynamic from "next/dynamic";
+import { API_CONFIG } from "@/configs";
 
 // Dynamically import the 3D viewer so it only runs client-side (Three.js)
 const Trajectory3DViewer = dynamic(
@@ -102,7 +103,7 @@ const CreateTrajectory = () => {
     try {
       setLoading(true);
       await axios.post(
-        `http://localhost:3000/cobots/${cobotReference}/trajectories/create`,
+        `${API_CONFIG.API_URL}/cobots/${cobotReference}/trajectories/create`,
         {
           name: trajectoryName,
           configuration: points,
@@ -132,7 +133,7 @@ const CreateTrajectory = () => {
     try {
       setLoading(true);
       await axios.post(
-        `http://localhost:3000/cobots/${cobotReference}/trajectories/execute`,
+        `${API_CONFIG.API_URL}/cobots/${cobotReference}/trajectories/execute`,
         {
           configuration: points,
         },

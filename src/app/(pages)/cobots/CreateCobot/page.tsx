@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { ArrowLeft, Save } from "lucide-react";
 import axios from "axios";
+import { API_CONFIG } from "@/configs";
 
 const CreateCobot = () => {
   const router = useRouter();
@@ -58,7 +59,7 @@ const CreateCobot = () => {
 
       // Include the token in the request headers
       await axios.post(
-        "http://localhost:3000/cobots",
+        `${API_CONFIG.API_URL}/cobots`,
         {
           reference,
           ipAddress,

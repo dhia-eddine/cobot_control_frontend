@@ -1,6 +1,7 @@
 import React, { useState } from "react";
 import { PlusCircle } from "lucide-react";
 import axios from "axios";
+import { API_CONFIG } from "@/configs";
 
 interface CreateUserDto {
   name: string;
@@ -44,8 +45,8 @@ export const CreateUserModal: React.FC<CreateUserModalProps> = ({
 
       const endpoint =
         formData.role === "admin"
-          ? "http://localhost:3000/auth/admin/sign-up"
-          : "http://localhost:3000/auth/sign-up";
+          ? `${API_CONFIG.API_URL}/auth/admin/sign-up`
+          : `${API_CONFIG.API_URL}/auth/sign-up`;
 
       const response = await axios.post(
         endpoint,
@@ -69,7 +70,7 @@ export const CreateUserModal: React.FC<CreateUserModalProps> = ({
 
       if (formData.role === "admin") {
         const updateResponse = await axios.post(
-          `http://localhost:3000/users/${newUser.id}/role`,
+          `${API_CONFIG.API_URL}/users/${newUser.id}/role`,
           { role: "admin" },
           {
             headers: {
@@ -81,7 +82,7 @@ export const CreateUserModal: React.FC<CreateUserModalProps> = ({
         newUser = updateResponse.data;
       } else {
         const userResponse = await axios.get(
-          `http://localhost:3000/users/${newUser.id}`,
+          `${API_CONFIG.API_URL}/users/${newUser.id}`,
           {
             headers: {
               Authorization: `Bearer ${localStorage.getItem("access_token")}`,
