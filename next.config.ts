@@ -1,6 +1,9 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
+  experimental: {
+    allowedDevOrigins: ["*"], // allow any origin during development
+  },
   async redirects() {
     return [
       {
