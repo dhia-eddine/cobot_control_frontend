@@ -80,8 +80,9 @@ const Control = ({
     start,
     stop,
     pause,
-    socketStatus,
     reconnect,
+    sendSetpoints,
+    socketStatus,
     isConnected: socketConnected,
   } = useCobotSocket({
     onState: (state) => {
@@ -240,6 +241,16 @@ const Control = ({
   const handleSelectTask = (trajectoryId: number, name: string) => {
     setSelectedTask(name);
     setShowTaskDropdown(false);
+
+    // Find the trajectory configuration
+    const trajectory = trajectories.find((t) => t.id === trajectoryId);
+    if (trajectory && trajectory.configuration) {
+      sendSetpoints(trajectory.configuration);
+    } else {
+      setError("Selected trajectory has no configuration.");
+      return;
+    }
+
     handleExecuteTrajectory(trajectoryId);
   };
 

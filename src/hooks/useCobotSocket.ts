@@ -136,10 +136,38 @@ export function useCobotSocket({
     }
   }
 
+  function sendSetpoints(
+    points: {
+      x: number;
+      y: number;
+      z: number;
+      roll: number;
+      pitch: number;
+      yaw: number;
+    }[]
+  ) {
+    if (!socketRef.current?.connected) {
+      onError?.({
+        message: "Cannot set setpoints - not connected to robot server",
+      });
+      return;
+    }
+    // Convert to array of arrays
+    const setpoints = points.map((pt) => [
+      pt.x,
+      pt.y,
+      pt.z,
+      pt.roll,
+      pt.pitch,
+      pt.yaw,
+    ]);
+    socketRef.current.emit("set_setpoints", { setpoints });
+  }
   return {
     start,
     stop,
     pause,
+    sendSetpoints,
     reconnect,
     socketStatus,
     isConnected: socketRef.current?.connected || false,
