@@ -31,6 +31,7 @@ export function useCobotSocket({
   const socketRef = useRef<Socket | null>(null);
   const [socketStatus, setSocketStatus] = useState<string | null>(null);
   const [reconnectAttempts, setReconnectAttempts] = useState(0);
+  const [isConnected, setIsConnected] = useState(false);
 
   useEffect(() => {
     console.log(`Attempting to connect to Socket.IO server at: ${SOCKET_URL}`);
@@ -43,18 +44,31 @@ export function useCobotSocket({
       transports: ["websocket", "polling"], // Try WebSocket first, fall back to polling
     });
 
+    // Make the socket globally accessible for debugging
+    (window as any).__COBOT_SOCKET_INSTANCE = socket;
     socketRef.current = socket;
 
     socket.on("connect", () => {
       console.log("Socket connected successfully to", SOCKET_URL);
       setSocketStatus("connected");
+      setIsConnected(true);
       setReconnectAttempts(0);
       onStatus?.({ status: "connected" });
+
+      // Register for trajectory events directly here to ensure they're set up
+      socket.on("trajectory_start", (data) => {
+        console.log("Socket received trajectory_start:", data);
+      });
+
+      socket.on("trajectory_end", (data) => {
+        console.log("Socket received trajectory_end:", data);
+      });
     });
 
     socket.on("disconnect", (reason) => {
       console.log(`Socket disconnected: ${reason}`);
       setSocketStatus("disconnected");
+      setIsConnected(false);
       onStatus?.({ status: "disconnected" });
     });
 
@@ -64,6 +78,7 @@ export function useCobotSocket({
 
       console.error(`Socket connection error (attempt ${attempts}/5):`, error);
       setSocketStatus("connection_error");
+      setIsConnected(false);
 
       const errorMsg = {
         message: `Connection error: ${error.message}. Make sure the robot server is running at ${SOCKET_URL}`,
@@ -88,6 +103,7 @@ export function useCobotSocket({
     });
 
     socket.on("robot_error", (data) => {
+      console.error("Robot error received:", data);
       onError?.(data);
     });
 
@@ -163,6 +179,7 @@ export function useCobotSocket({
     ]);
     socketRef.current.emit("set_setpoints", { setpoints });
   }
+
   return {
     start,
     stop,
@@ -170,6 +187,7 @@ export function useCobotSocket({
     sendSetpoints,
     reconnect,
     socketStatus,
-    isConnected: socketRef.current?.connected || false,
+    isConnected: isConnected,
+    socket: socketRef.current, // Export the socket for direct access if needed
   };
 }
