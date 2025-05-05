@@ -3,7 +3,7 @@ import { io, Socket } from "socket.io-client";
 
 // IMPORTANT: Change this to your socket server address, not the robot's IP
 // This should point to where your Python server is running
-const SOCKET_URL = "http://192.168.8.100:5000"; // Change to your Socket.IO server IP
+const SOCKET_URL = "http://192.168.1.13:5000"; // Change to your Socket.IO server IP
 
 type RobotState = {
   timestamp: number;

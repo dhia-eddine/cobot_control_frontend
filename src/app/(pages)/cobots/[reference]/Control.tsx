@@ -47,22 +47,11 @@ interface ControlProps {
   stopRealTimeUpdates: () => void;
 }
 
-// Format datetime for display
-const formatDateTime = (timestamp: number | null): string => {
-  if (!timestamp) return "N/A";
-  const date = new Date(timestamp);
-  return date.toLocaleString();
-};
-
-// Format seconds to hh:mm:ss
-const formatDuration = (seconds: number): string => {
-  if (!seconds) return "00:00:00";
-  const hours = Math.floor(seconds / 3600);
-  const minutes = Math.floor((seconds % 3600) / 60);
-  const secs = Math.floor(seconds % 60);
-  return [hours, minutes, secs]
-    .map((v) => v.toString().padStart(2, "0"))
-    .join(":");
+// Helper function
+const formatTime = (minutes: number): string => {
+  const hours = Math.floor(minutes / 60);
+  const mins = minutes % 60;
+  return `${hours}h ${mins}m`;
 };
 
 const Control = ({
@@ -86,20 +75,6 @@ const Control = ({
   const [connectionError, setConnectionError] = useState<boolean>(false);
   const [reconnecting, setReconnecting] = useState<boolean>(false);
 
-  // For KPI logging and real-time data
-  const [trajectoryStart, setTrajectoryStart] = useState<number | null>(null);
-  const [trajectoryEnd, setTrajectoryEnd] = useState<number | null>(null);
-  const [trajectoryDuration, setTrajectoryDuration] = useState<number | null>(
-    null
-  );
-  const [executionCount, setExecutionCount] = useState<number>(0);
-  const [connectionTime, setConnectionTime] = useState<number | null>(null);
-  const [lastSavedKpi, setLastSavedKpi] = useState<any>(null);
-
-  // Process-specific time values with reasonable defaults (in seconds)
-  const [glueTime, setGlueTime] = useState<number>(3.5); // 3.5 seconds for glue application
-  const [springTime, setSpringTime] = useState<number>(2.0); // 2.0 seconds for spring operation
-
   // Enhanced Socket.IO hooks with better error handling
   const {
     start,
@@ -109,23 +84,22 @@ const Control = ({
     sendSetpoints,
     socketStatus,
     isConnected: socketConnected,
-    socket,
   } = useCobotSocket({
     onState: (state) => {
       setRobotState(state);
+      // If we get state data, we're definitely connected
       if (connectionError) setConnectionError(false);
     },
     onStatus: (statusData) => {
       setRobotStatus(statusData.status);
+      // Sync the external status too
       setStatus(statusData.status);
 
+      // Handle connection status
       if (statusData.status === "connected") {
         setIsConnected(true);
         setConnectionError(false);
         setReconnecting(false);
-        if (!connectionTime) {
-          setConnectionTime(Date.now());
-        }
       } else if (statusData.status === "disconnected") {
         setIsConnected(false);
       }
@@ -133,6 +107,9 @@ const Control = ({
     onError: (err) => {
       const errorMessage = err.message || String(err);
       setError(errorMessage);
+      console.error("Robot socket error:", errorMessage);
+
+      // Specifically handle connection errors
       if (
         errorMessage.includes("xhr poll error") ||
         errorMessage.includes("Connection error") ||
@@ -143,108 +120,29 @@ const Control = ({
     },
   });
 
-  // Listen for trajectory_start and trajectory_end for KPI creation
-  useEffect(() => {
-    if (!socketConnected) return;
-    // Try to get socket instance from multiple possible sources
-    const s = socket || (window as any)?.__COBOT_SOCKET_INSTANCE;
-    if (!s) return;
-
-    const onStart = (data: { start_time: number }) => {
-      const startTime = data.start_time * 1000; // Convert to ms
-      setTrajectoryStart(startTime);
-    };
-
-    const onEnd = async (data: {
-      start_time: number;
-      end_time: number;
-      duration: number;
-    }) => {
-      try {
-        const startTime = data.start_time * 1000 || trajectoryStart;
-        const endTime = data.end_time * 1000;
-        let duration: number | null = null;
-        if (!startTime) return;
-        duration = data.duration || (endTime - startTime) / 1000;
-
-        setTrajectoryEnd(endTime);
-        setTrajectoryDuration(duration);
-        setExecutionCount((prevCount) => prevCount + 1);
-
-        // Generate random values for sprayingTime and quantityGlueUsed
-        const sprayingTime = new Date(
-          startTime + Math.floor(Math.random() * (endTime - startTime))
-        );
-        const quantityGlueUsed = parseFloat((Math.random() * 5 + 5).toFixed(2)); // Between 5 and 10
-
-        // Save KPI to database using the standard endpoint
-        const response = await axios.post(
-          `${API_CONFIG.API_URL}/cobots/${cobotReference}/kpis`,
-          {
-            startDate: new Date(startTime).toISOString(),
-            endDate: new Date(endTime).toISOString(),
-            sprayingTime: sprayingTime,
-            quantityGlueUsed: quantityGlueUsed,
-          },
-          {
-            headers: {
-              Authorization: `Bearer ${localStorage.getItem("access_token")}`,
-            },
-          }
-        );
-
-        setLastSavedKpi(response.data);
-        if (!isGeneratingKpis) {
-          startRealTimeUpdates();
-        }
-      } catch (err: any) {
-        setError(
-          `Failed to save KPI: ${
-            err?.response?.data?.message || err?.message || "Unknown error"
-          }`
-        );
-      }
-    };
-
-    s.on("trajectory_start", onStart);
-    s.on("trajectory_end", onEnd);
-
-    return () => {
-      s.off("trajectory_start", onStart);
-      s.off("trajectory_end", onEnd);
-    };
-  }, [
-    cobotReference,
-    socketConnected,
-    trajectoryStart,
-    socket,
-    isGeneratingKpis,
-    startRealTimeUpdates,
-  ]);
-
   // Sync the UI with socket status
   useEffect(() => {
     if (socketStatus) {
       setRobotStatus(socketStatus);
-      if (socketStatus === "connected") setIsConnected(true);
-      else if (socketStatus === "disconnected") setIsConnected(false);
+
+      if (socketStatus === "connected") {
+        setIsConnected(true);
+      } else if (socketStatus === "disconnected") {
+        setIsConnected(false);
+      }
     }
+
+    // Update connection status based on socket connection
     setIsConnected(socketConnected);
   }, [socketStatus, socketConnected]);
-
-  // Calculate uptime in seconds
-  const getUptime = (): number => {
-    if (!connectionTime) return 0;
-    return Math.floor((Date.now() - connectionTime) / 1000);
-  };
 
   const handleStart = async () => {
     setError(null);
     try {
-      const startTime = Date.now();
-      setTrajectoryStart(startTime);
-
+      // First start the socket connection to the robot
       start();
+
+      // Then make the API call to our backend
       await axios.post(
         `${API_CONFIG.API_URL}/cobots/${cobotReference}/start`,
         { speed },
@@ -254,18 +152,26 @@ const Control = ({
           },
         }
       );
+
+      // Start real-time KPI updates
       if (!isGeneratingKpis) {
         startRealTimeUpdates();
       }
+
+      // The status will be updated by the socket.onStatus event
     } catch (err: any) {
       setError(`Failed to start cobot: ${err.message || "Unknown error"}`);
+      console.error("Error starting cobot:", err);
     }
   };
 
   const handleStop = async () => {
     setError(null);
     try {
+      // First stop the socket connection to the robot
       stop();
+
+      // Then make the API call to our backend
       await axios.post(
         `${API_CONFIG.API_URL}/cobots/${cobotReference}/stop`,
         {},
@@ -275,18 +181,26 @@ const Control = ({
           },
         }
       );
+
+      // Stop real-time KPI updates if they are running
       if (isGeneratingKpis) {
         stopRealTimeUpdates();
       }
+
+      // The status will be updated by the socket.onStatus event
     } catch (err: any) {
       setError(`Failed to stop cobot: ${err.message || "Unknown error"}`);
+      console.error("Error stopping cobot:", err);
     }
   };
 
   const handlePause = async () => {
     setError(null);
     try {
+      // First pause via socket
       pause();
+
+      // Then make the API call to our backend
       await axios.post(
         `${API_CONFIG.API_URL}/cobots/${cobotReference}/pause`,
         {},
@@ -296,8 +210,11 @@ const Control = ({
           },
         }
       );
+
+      // The status will be updated by the socket.onStatus event
     } catch (err: any) {
       setError(`Failed to pause cobot: ${err.message || "Unknown error"}`);
+      console.error("Error pausing cobot:", err);
     }
   };
 
@@ -317,6 +234,7 @@ const Control = ({
       setError(
         `Failed to execute trajectory: ${err.message || "Unknown error"}`
       );
+      console.error("Error executing trajectory:", err);
     }
   };
 
@@ -324,6 +242,7 @@ const Control = ({
     setSelectedTask(name);
     setShowTaskDropdown(false);
 
+    // Find the trajectory configuration
     const trajectory = trajectories.find((t) => t.id === trajectoryId);
     if (trajectory && trajectory.configuration) {
       sendSetpoints(trajectory.configuration);
@@ -331,6 +250,7 @@ const Control = ({
       setError("Selected trajectory has no configuration.");
       return;
     }
+
     handleExecuteTrajectory(trajectoryId);
   };
 
@@ -347,66 +267,12 @@ const Control = ({
     }, 500);
   };
 
-  // Update glue time and spring time
-  const handleGlueTimeChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const value = parseFloat(e.target.value);
-    setGlueTime(value);
-  };
-
-  const handleSpringTimeChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const value = parseFloat(e.target.value);
-    setSpringTime(value);
-  };
-
-  // Test KPI saving function (for debugging)
-  const handleTestKpiSave = async () => {
-    try {
-      setError(null);
-      const endTime = Date.now();
-      const startTime = trajectoryStart || endTime - 2 * 60 * 1000; // Use recorded start time or default to 2 minutes ago
-      const duration = (endTime - startTime) / 1000;
-
-      if (!trajectoryStart) setTrajectoryStart(startTime);
-      setTrajectoryEnd(endTime);
-      setTrajectoryDuration(duration);
-
-      // Generate random values for sprayingTime and quantityGlueUsed
-      const sprayingTime = new Date(
-        startTime + Math.floor(Math.random() * (endTime - startTime))
-      );
-      const quantityGlueUsed = parseFloat((Math.random() * 5 + 5).toFixed(2)); // Between 5 and 10
-
-      // Make the API call to save KPI
-      const response = await axios.post(
-        `${API_CONFIG.API_URL}/cobots/${cobotReference}/kpis`,
-        {
-          startDate: new Date(startTime).toISOString(),
-          endDate: new Date(endTime).toISOString(),
-          sprayingTime: sprayingTime,
-          quantityGlueUsed: quantityGlueUsed,
-        },
-        {
-          headers: {
-            Authorization: `Bearer ${localStorage.getItem("access_token")}`,
-          },
-        }
-      );
-
-      setLastSavedKpi(response.data);
-      setExecutionCount((prev) => prev + 1);
-
-      if (!isGeneratingKpis) {
-        startRealTimeUpdates();
-      }
-    } catch (err: any) {
-      setError(`Test save failed: ${err.message || "Unknown error"}`);
-    }
-  };
-
+  // Helper function to determine button states
   const isButtonDisabled = (
     buttonType: "start" | "stop" | "pause"
   ): boolean => {
     if (!isConnected) return true;
+
     switch (buttonType) {
       case "start":
         return robotStatus === "running";
@@ -417,14 +283,6 @@ const Control = ({
       default:
         return false;
     }
-  };
-
-  // Get robot speed from state or use UI value
-  const getRobotSpeed = (): number => {
-    if (robotState && robotState.speed_scaling) {
-      return Math.round(robotState.speed_scaling * 100);
-    }
-    return speed;
   };
 
   return (
@@ -519,14 +377,15 @@ const Control = ({
             </button>
             <button
               onClick={handlePause}
-              disabled={isButtonDisabled("pause")}
-              className={`flex items-center gap-2 px-4 py-2 rounded-lg ${
+              className={`${
                 isButtonDisabled("pause")
-                  ? "bg-gray-300 cursor-not-allowed"
-                  : "bg-yellow-500 hover:bg-yellow-600 text-white"
-              }`}
+                  ? "bg-gray-400 cursor-not-allowed"
+                  : "bg-yellow-500 hover:bg-yellow-600"
+              } text-white px-4 sm:px-6 py-2 rounded-lg flex items-center justify-center transition-colors w-full sm:w-28`}
+              disabled={isButtonDisabled("pause")}
             >
-              <Pause size={18} /> Pause
+              <Pause size={18} className="mr-2" />
+              Pause
             </button>
           </div>
 
@@ -623,7 +482,7 @@ const Control = ({
         </div>
         {/* Robot state display */}
         <div className="p-4">
-          <pre className="bg-gray-50 text-xs rounded p-2 overflow-x-auto h-32 overflow-y-auto">
+          <pre className="bg-gray-50 text-xs rounded p-2 overflow-x-auto">
             {robotState && JSON.stringify(robotState, null, 2)}
           </pre>
         </div>
@@ -651,151 +510,62 @@ const Control = ({
             <div className="flex justify-between items-center">
               <span className="text-xs text-gray-500">Min (10%)</span>
               <div className="text-center text-xl font-semibold text-teal-600">
-                {getRobotSpeed()}%
+                {speed}%
               </div>
               <span className="text-xs text-gray-500">Max (100%)</span>
             </div>
           </div>
         </div>
 
-        {/* Process Parameters */}
         <div className="bg-white rounded-lg shadow-md overflow-hidden border border-gray-200">
           <div className="p-4 bg-gray-50 border-b border-gray-200">
-            <h3 className="text-lg font-semibold text-gray-800">
-              Process Parameters
-            </h3>
-          </div>
-          <div className="p-6 space-y-4">
-            {/* Glue Time Control */}
-            <div>
-              <label className="block text-sm font-medium text-gray-700 mb-1">
-                Glue Application Time (s)
-              </label>
-              <div className="flex items-center">
-                <input
-                  type="range"
-                  min="0.5"
-                  max="10"
-                  step="0.1"
-                  value={glueTime}
-                  onChange={handleGlueTimeChange}
-                  className="w-full mr-3"
-                />
-                <div className="w-16 text-center text-teal-600 font-semibold">
-                  {glueTime.toFixed(1)}s
-                </div>
-              </div>
-            </div>
-
-            {/* Spring Time Control */}
-            <div>
-              <label className="block text-sm font-medium text-gray-700 mb-1">
-                Spring Operation Time (s)
-              </label>
-              <div className="flex items-center">
-                <input
-                  type="range"
-                  min="0.5"
-                  max="5"
-                  step="0.1"
-                  value={springTime}
-                  onChange={handleSpringTimeChange}
-                  className="w-full mr-3"
-                />
-                <div className="w-16 text-center text-teal-600 font-semibold">
-                  {springTime.toFixed(1)}s
-                </div>
-              </div>
-            </div>
-          </div>
-        </div>
-
-        <div className="bg-white rounded-lg shadow-md overflow-hidden border border-gray-200">
-          <div className="p-4 bg-gray-50 border-b border-gray-200 flex justify-between items-center">
-            <h3 className="text-lg font-semibold text-gray-800">
-              Real-Time Status
-            </h3>
-            <button
-              onClick={handleTestKpiSave}
-              className="text-xs text-blue-600 hover:text-blue-800 bg-blue-50 hover:bg-blue-100 px-2 py-1 rounded"
-            >
-              Test KPI Save
-            </button>
+            <h3 className="text-lg font-semibold text-gray-800">Status</h3>
           </div>
           <div className="p-6 space-y-3">
             <div className="grid grid-cols-2 gap-4">
-              {/* Real-time execution metrics */}
-              <div className="bg-gray-50 p-3 rounded-lg">
-                <div className="text-xs text-gray-500 mb-1">Executions</div>
-                <div className="text-xl font-semibold text-teal-600">
-                  {executionCount}
-                </div>
-              </div>
-
-              <div className="bg-gray-50 p-3 rounded-lg">
-                <div className="text-xs text-gray-500 mb-1">
-                  Connection Time
-                </div>
-                <div className="text-lg font-semibold text-teal-600">
-                  {formatDuration(getUptime())}
-                </div>
-              </div>
-
-              {robotState && robotState.speed_scaling && (
-                <div className="bg-gray-50 p-3 rounded-lg">
-                  <div className="text-xs text-gray-500 mb-1">Actual Speed</div>
-                  <div className="text-xl font-semibold text-teal-600">
-                    {Math.round(robotState.speed_scaling * 100)}%
-                  </div>
-                </div>
-              )}
-
-              {trajectoryDuration !== null && (
-                <div className="bg-gray-50 p-3 rounded-lg">
-                  <div className="text-xs text-gray-500 mb-1">
-                    Last Duration
-                  </div>
-                  <div className="text-xl font-semibold text-teal-600">
-                    {trajectoryDuration.toFixed(2)}s
-                  </div>
-                </div>
-              )}
-            </div>
-
-            {/* Trajectory timing information */}
-            {trajectoryStart && (
-              <div className="mt-4">
-                <h4 className="text-sm font-medium text-gray-700 mb-2">
-                  Last Execution
-                </h4>
-                <div className="bg-gray-50 p-3 rounded-lg">
-                  <div className="grid grid-cols-1 gap-2">
-                    <div>
-                      <div className="text-xs text-gray-500">Start Time</div>
-                      <div className="text-sm font-medium text-blue-600">
-                        {formatDateTime(trajectoryStart)}
+              {kpiSummary && (
+                <>
+                  {kpiSummary.totalProducedPieces !== undefined && (
+                    <div className="bg-gray-50 p-3 rounded-lg">
+                      <div className="text-xs text-gray-500 mb-1">
+                        Produced Pieces
+                      </div>
+                      <div className="text-xl font-semibold text-teal-600">
+                        {kpiSummary.totalProducedPieces}
                       </div>
                     </div>
-                    {trajectoryEnd && (
-                      <div>
-                        <div className="text-xs text-gray-500">End Time</div>
-                        <div className="text-sm font-medium text-blue-600">
-                          {formatDateTime(trajectoryEnd)}
-                        </div>
+                  )}
+                  {kpiSummary.temperature !== undefined && (
+                    <div className="bg-gray-50 p-3 rounded-lg">
+                      <div className="text-xs text-gray-500 mb-1">
+                        Temperature
                       </div>
-                    )}
-                    {lastSavedKpi && (
-                      <div className="pt-2 mt-2 border-t border-gray-200">
-                        <div className="text-xs text-gray-500">Last KPI ID</div>
-                        <div className="text-sm font-medium text-green-600">
-                          #{lastSavedKpi.id} - Saved
-                        </div>
+                      <div className="text-xl font-semibold text-teal-600">
+                        {kpiSummary.temperature}°C
                       </div>
-                    )}
-                  </div>
-                </div>
-              </div>
-            )}
+                    </div>
+                  )}
+                  {kpiSummary.totalSprayingTime && (
+                    <div className="bg-gray-50 p-3 rounded-lg">
+                      <div className="text-xs text-gray-500 mb-1">
+                        Total Spraying Time
+                      </div>
+                      <div className="text-xl font-semibold text-teal-600">
+                        {kpiSummary.totalSprayingTime}
+                      </div>
+                    </div>
+                  )}
+                  {kpiSummary.uptime !== undefined && (
+                    <div className="bg-gray-50 p-3 rounded-lg">
+                      <div className="text-xs text-gray-500 mb-1">Uptime</div>
+                      <div className="text-xl font-semibold text-teal-600">
+                        {formatTime(kpiSummary.uptime)}
+                      </div>
+                    </div>
+                  )}
+                </>
+              )}
+            </div>
 
             <div className="mt-4 pt-4 border-t border-gray-100">
               <div className="flex justify-between items-center">
