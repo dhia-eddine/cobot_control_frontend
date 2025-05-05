@@ -2,7 +2,15 @@
 import { useState, useEffect } from "react";
 import Link from "next/link";
 import axios from "axios";
-import { Play, Pause, Square, List, Plus } from "lucide-react";
+import {
+  Play,
+  Pause,
+  Square,
+  List,
+  Plus,
+  Power,
+  ShieldOff,
+} from "lucide-react";
 import Trajectory3DViewer from "@/components/Trajectory3DViewer";
 import { KpiSummary } from "./types";
 import { API_CONFIG } from "@/configs";
@@ -75,7 +83,6 @@ const Control = ({
   const [connectionError, setConnectionError] = useState<boolean>(false);
   const [reconnecting, setReconnecting] = useState<boolean>(false);
 
-  // Enhanced Socket.IO hooks with better error handling
   const {
     start,
     stop,
@@ -84,18 +91,18 @@ const Control = ({
     sendSetpoints,
     socketStatus,
     isConnected: socketConnected,
+    powerOn,
+    powerOff,
+    brakeRelease,
   } = useCobotSocket({
     onState: (state) => {
       setRobotState(state);
-      // If we get state data, we're definitely connected
       if (connectionError) setConnectionError(false);
     },
     onStatus: (statusData) => {
       setRobotStatus(statusData.status);
-      // Sync the external status too
       setStatus(statusData.status);
 
-      // Handle connection status
       if (statusData.status === "connected") {
         setIsConnected(true);
         setConnectionError(false);
@@ -107,9 +114,6 @@ const Control = ({
     onError: (err) => {
       const errorMessage = err.message || String(err);
       setError(errorMessage);
-      console.error("Robot socket error:", errorMessage);
-
-      // Specifically handle connection errors
       if (
         errorMessage.includes("xhr poll error") ||
         errorMessage.includes("Connection error") ||
@@ -120,7 +124,6 @@ const Control = ({
     },
   });
 
-  // Sync the UI with socket status
   useEffect(() => {
     if (socketStatus) {
       setRobotStatus(socketStatus);
@@ -132,17 +135,14 @@ const Control = ({
       }
     }
 
-    // Update connection status based on socket connection
     setIsConnected(socketConnected);
   }, [socketStatus, socketConnected]);
 
   const handleStart = async () => {
     setError(null);
     try {
-      // First start the socket connection to the robot
       start();
 
-      // Then make the API call to our backend
       await axios.post(
         `${API_CONFIG.API_URL}/cobots/${cobotReference}/start`,
         { speed },
@@ -153,12 +153,9 @@ const Control = ({
         }
       );
 
-      // Start real-time KPI updates
       if (!isGeneratingKpis) {
         startRealTimeUpdates();
       }
-
-      // The status will be updated by the socket.onStatus event
     } catch (err: any) {
       setError(`Failed to start cobot: ${err.message || "Unknown error"}`);
       console.error("Error starting cobot:", err);
@@ -168,10 +165,8 @@ const Control = ({
   const handleStop = async () => {
     setError(null);
     try {
-      // First stop the socket connection to the robot
       stop();
 
-      // Then make the API call to our backend
       await axios.post(
         `${API_CONFIG.API_URL}/cobots/${cobotReference}/stop`,
         {},
@@ -182,12 +177,9 @@ const Control = ({
         }
       );
 
-      // Stop real-time KPI updates if they are running
       if (isGeneratingKpis) {
         stopRealTimeUpdates();
       }
-
-      // The status will be updated by the socket.onStatus event
     } catch (err: any) {
       setError(`Failed to stop cobot: ${err.message || "Unknown error"}`);
       console.error("Error stopping cobot:", err);
@@ -197,10 +189,8 @@ const Control = ({
   const handlePause = async () => {
     setError(null);
     try {
-      // First pause via socket
       pause();
 
-      // Then make the API call to our backend
       await axios.post(
         `${API_CONFIG.API_URL}/cobots/${cobotReference}/pause`,
         {},
@@ -210,8 +200,6 @@ const Control = ({
           },
         }
       );
-
-      // The status will be updated by the socket.onStatus event
     } catch (err: any) {
       setError(`Failed to pause cobot: ${err.message || "Unknown error"}`);
       console.error("Error pausing cobot:", err);
@@ -242,7 +230,6 @@ const Control = ({
     setSelectedTask(name);
     setShowTaskDropdown(false);
 
-    // Find the trajectory configuration
     const trajectory = trajectories.find((t) => t.id === trajectoryId);
     if (trajectory && trajectory.configuration) {
       sendSetpoints(trajectory.configuration);
@@ -267,12 +254,16 @@ const Control = ({
     }, 500);
   };
 
-  // Helper function to determine button states
   const isButtonDisabled = (
-    buttonType: "start" | "stop" | "pause"
+    buttonType:
+      | "start"
+      | "stop"
+      | "pause"
+      | "power_on"
+      | "power_off"
+      | "brake_release"
   ): boolean => {
     if (!isConnected) return true;
-
     switch (buttonType) {
       case "start":
         return robotStatus === "running";
@@ -280,18 +271,21 @@ const Control = ({
         return robotStatus === "stopped" || robotStatus === "disconnected";
       case "pause":
         return robotStatus !== "running";
+      case "power_on":
+        return robotStatus === "running" || robotStatus === "paused";
+      case "power_off":
+        return robotStatus === "stopped" || robotStatus === "disconnected";
+      case "brake_release":
+        return false;
       default:
         return false;
     }
   };
 
   return (
-    <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+    <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 md:gap-6">
       {error && !connectionError && (
-        <div
-          className="lg:col-span-3 bg-red-100 border border-red-400 text-red-700 px-4 py-3 rounded relative"
-          role="alert"
-        >
+        <div className="lg:col-span-3 bg-red-100 border border-red-400 text-red-700 px-4 py-3 rounded relative">
           <span className="block sm:inline">{error}</span>
           <button
             className="absolute top-0 bottom-0 right-0 px-4 py-3"
@@ -318,10 +312,7 @@ const Control = ({
       )}
 
       {connectionError && (
-        <div
-          className="lg:col-span-3 bg-yellow-100 border border-yellow-400 text-yellow-700 px-4 py-3 rounded relative"
-          role="alert"
-        >
+        <div className="lg:col-span-3 bg-yellow-100 border border-yellow-400 text-yellow-700 px-4 py-3 rounded relative">
           <span className="block sm:inline font-medium">
             Robot Connection Error
           </span>
@@ -347,17 +338,17 @@ const Control = ({
         </div>
       )}
 
-      <div className="lg:col-span-2 bg-white rounded-lg shadow-md overflow-hidden border border-gray-200">
-        <div className="p-4 sm:flex sm:justify-between sm:items-center border-b border-gray-200 flex-wrap">
-          {/* Control buttons */}
-          <div className="flex flex-col sm:flex-row gap-3 sm:space-x-3 mb-4 sm:mb-0 w-full sm:w-auto">
+      <div className="lg:col-span-2 bg-white rounded-lg shadow-md overflow-hidden border border-gray-200 flex flex-col">
+        <div className="p-4 border-b border-gray-200 flex flex-wrap gap-3 md:gap-4 items-center justify-between">
+          {/* Control buttons - wrap and stack on mobile */}
+          <div className="flex flex-wrap gap-2 w-full md:w-auto">
             <button
               onClick={handleStart}
               className={`${
                 isButtonDisabled("start")
                   ? "bg-gray-400 cursor-not-allowed"
                   : "bg-green-500 hover:bg-green-600"
-              } text-white px-4 sm:px-6 py-2 rounded-lg flex items-center justify-center transition-colors w-full sm:w-28`}
+              } text-white px-4 py-2 rounded-lg flex items-center justify-center transition-colors w-full sm:w-auto`}
               disabled={isButtonDisabled("start")}
             >
               <Play size={18} className="mr-2" />
@@ -369,7 +360,7 @@ const Control = ({
                 isButtonDisabled("stop")
                   ? "bg-gray-400 cursor-not-allowed"
                   : "bg-red-500 hover:bg-red-600"
-              } text-white px-4 sm:px-6 py-2 rounded-lg flex items-center justify-center transition-colors w-full sm:w-28`}
+              } text-white px-4 py-2 rounded-lg flex items-center justify-center transition-colors w-full sm:w-auto`}
               disabled={isButtonDisabled("stop")}
             >
               <Square size={18} className="mr-2" />
@@ -381,25 +372,60 @@ const Control = ({
                 isButtonDisabled("pause")
                   ? "bg-gray-400 cursor-not-allowed"
                   : "bg-yellow-500 hover:bg-yellow-600"
-              } text-white px-4 sm:px-6 py-2 rounded-lg flex items-center justify-center transition-colors w-full sm:w-28`}
+              } text-white px-4 py-2 rounded-lg flex items-center justify-center transition-colors w-full sm:w-auto`}
               disabled={isButtonDisabled("pause")}
             >
               <Pause size={18} className="mr-2" />
               Pause
             </button>
+            <button
+              onClick={powerOn}
+              className={`${
+                isButtonDisabled("power_on")
+                  ? "bg-gray-400 cursor-not-allowed"
+                  : "bg-blue-500 hover:bg-blue-600"
+              } text-white px-4 py-2 rounded-lg flex items-center justify-center transition-colors w-full sm:w-auto`}
+              disabled={isButtonDisabled("power_on")}
+            >
+              <Power size={18} className="mr-2" />
+              Power On
+            </button>
+            <button
+              onClick={powerOff}
+              className={`${
+                isButtonDisabled("power_off")
+                  ? "bg-gray-400 cursor-not-allowed"
+                  : "bg-gray-800 hover:bg-gray-900"
+              } text-white px-4 py-2 rounded-lg flex items-center justify-center transition-colors w-full sm:w-auto`}
+              disabled={isButtonDisabled("power_off")}
+            >
+              <Power size={18} className="mr-2" />
+              Power Off
+            </button>
+            <button
+              onClick={brakeRelease}
+              className={`${
+                isButtonDisabled("brake_release")
+                  ? "bg-gray-400 cursor-not-allowed"
+                  : "bg-teal-500 hover:bg-teal-600"
+              } text-white px-4 py-2 rounded-lg flex items-center justify-center transition-colors w-full sm:w-auto`}
+              disabled={isButtonDisabled("brake_release")}
+            >
+              <ShieldOff size={18} className="mr-2" />
+              Brake Release
+            </button>
           </div>
-
           {/* Task dropdown */}
-          <div className="relative w-full sm:w-auto mt-3 sm:mt-0">
+          <div className="relative w-full md:w-auto mt-3 md:mt-0 flex-shrink-0">
             <button
               onClick={() => setShowTaskDropdown(!showTaskDropdown)}
-              className="bg-blue-500 hover:bg-blue-600 text-white px-4 py-2 rounded-lg flex items-center justify-center transition-colors w-full sm:w-auto"
+              className="bg-blue-500 hover:bg-blue-600 text-white px-4 py-2 rounded-lg flex items-center justify-center transition-colors w-full md:w-auto"
             >
               <List size={18} className="mr-2" />
               Select Task
             </button>
             {showTaskDropdown && (
-              <div className="absolute right-0 mt-2 w-full sm:w-64 bg-white border border-gray-200 rounded-md shadow-lg z-10">
+              <div className="absolute right-0 mt-2 w-full md:w-64 bg-white border border-gray-200 rounded-md shadow-lg z-10">
                 <div className="px-4 py-2 bg-gray-50 border-b border-gray-200">
                   <h4 className="font-semibold">Available Trajectories</h4>
                 </div>
@@ -443,9 +469,9 @@ const Control = ({
           </div>
         </div>
 
-        <div className="p-4 h-64 sm:h-80 md:h-96 bg-gray-50 flex flex-col items-center justify-center">
-          <div className="text-center w-full h-full flex flex-col items-center justify-center">
-            <div className="w-[90%] h-full bg-white border-4 border-gray-200 flex items-center justify-center mx-auto mb-4 shadow-inner overflow-hidden rounded-2xl">
+        <div className="p-4 flex-1 flex flex-col h-[300px] sm:h-80 md:h-96 bg-gray-50 items-center justify-center">
+          <div className="flex-1 flex flex-col items-center justify-center w-full">
+            <div className="w-full h-40 sm:h-48 md:h-64 bg-white border-4 border-gray-200 flex items-center justify-center mx-auto mb-4 shadow-inner overflow-hidden rounded-2xl">
               <Trajectory3DViewer
                 points={
                   selectedTask
@@ -481,15 +507,15 @@ const Control = ({
           </div>
         </div>
         {/* Robot state display */}
-        <div className="p-4">
-          <pre className="bg-gray-50 text-xs rounded p-2 overflow-x-auto">
+        <div className="p-4 overflow-x-auto">
+          <pre className="bg-gray-50 text-xs rounded p-2 whitespace-pre-wrap break-all">
             {robotState && JSON.stringify(robotState, null, 2)}
           </pre>
         </div>
       </div>
 
       {/* Sidebar */}
-      <div className="space-y-6">
+      <div className="space-y-4 md:space-y-6">
         <div className="bg-white rounded-lg shadow-md overflow-hidden border border-gray-200">
           <div className="p-4 bg-gray-50 border-b border-gray-200">
             <h3 className="text-lg font-semibold text-gray-800">
@@ -535,16 +561,6 @@ const Control = ({
                       </div>
                     </div>
                   )}
-                  {kpiSummary.temperature !== undefined && (
-                    <div className="bg-gray-50 p-3 rounded-lg">
-                      <div className="text-xs text-gray-500 mb-1">
-                        Temperature
-                      </div>
-                      <div className="text-xl font-semibold text-teal-600">
-                        {kpiSummary.temperature}°C
-                      </div>
-                    </div>
-                  )}
                   {kpiSummary.totalSprayingTime && (
                     <div className="bg-gray-50 p-3 rounded-lg">
                       <div className="text-xs text-gray-500 mb-1">
@@ -552,14 +568,6 @@ const Control = ({
                       </div>
                       <div className="text-xl font-semibold text-teal-600">
                         {kpiSummary.totalSprayingTime}
-                      </div>
-                    </div>
-                  )}
-                  {kpiSummary.uptime !== undefined && (
-                    <div className="bg-gray-50 p-3 rounded-lg">
-                      <div className="text-xs text-gray-500 mb-1">Uptime</div>
-                      <div className="text-xl font-semibold text-teal-600">
-                        {formatTime(kpiSummary.uptime)}
                       </div>
                     </div>
                   )}
@@ -616,7 +624,7 @@ const Control = ({
 
         <Link
           href={`/cobots/${cobotReference}/trajectories/create`}
-          className="bg-blue-500 hover:bg-blue-600 text-white px-4 py-3 rounded-lg flex items-center justify-center transition-colors"
+          className="bg-blue-500 hover:bg-blue-600 text-white px-4 py-3 rounded-lg flex items-center justify-center transition-colors w-full"
         >
           <Plus size={20} className="mr-2" />
           Create Trajectory

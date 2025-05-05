@@ -2,7 +2,6 @@ import { useEffect, useRef, useState } from "react";
 import { io, Socket } from "socket.io-client";
 
 // IMPORTANT: Change this to your socket server address, not the robot's IP
-// This should point to where your Python server is running
 const SOCKET_URL = "http://192.168.1.13:5000"; // Change to your Socket.IO server IP
 
 type RobotState = {
@@ -36,37 +35,32 @@ export function useCobotSocket({
   useEffect(() => {
     console.log(`Attempting to connect to Socket.IO server at: ${SOCKET_URL}`);
 
-    // Enhanced Socket.IO configuration with debugging
     const socket = io(SOCKET_URL, {
       reconnectionAttempts: 5,
       reconnectionDelay: 1000,
       timeout: 10000,
-      transports: ["websocket", "polling"], // Try WebSocket first, fall back to polling
+      transports: ["websocket", "polling"],
     });
 
-    // Make the socket globally accessible for debugging
     (window as any).__COBOT_SOCKET_INSTANCE = socket;
     socketRef.current = socket;
 
     socket.on("connect", () => {
-      console.log("Socket connected successfully to", SOCKET_URL);
       setSocketStatus("connected");
       setIsConnected(true);
       setReconnectAttempts(0);
       onStatus?.({ status: "connected" });
 
-      // Register for trajectory events directly here to ensure they're set up
       socket.on("trajectory_start", (data) => {
-        console.log("Socket received trajectory_start:", data);
+        // Optionally handle
       });
 
       socket.on("trajectory_end", (data) => {
-        console.log("Socket received trajectory_end:", data);
+        // Optionally handle
       });
     });
 
     socket.on("disconnect", (reason) => {
-      console.log(`Socket disconnected: ${reason}`);
       setSocketStatus("disconnected");
       setIsConnected(false);
       onStatus?.({ status: "disconnected" });
@@ -75,8 +69,6 @@ export function useCobotSocket({
     socket.on("connect_error", (error) => {
       const attempts = reconnectAttempts + 1;
       setReconnectAttempts(attempts);
-
-      console.error(`Socket connection error (attempt ${attempts}/5):`, error);
       setSocketStatus("connection_error");
       setIsConnected(false);
 
@@ -84,13 +76,8 @@ export function useCobotSocket({
         message: `Connection error: ${error.message}. Make sure the robot server is running at ${SOCKET_URL}`,
         attempt: attempts,
       };
-
       onError?.(errorMsg);
-
-      // If we've tried 5 times, stop trying to reconnect automatically
-      if (attempts >= 5) {
-        socket.disconnect();
-      }
+      if (attempts >= 5) socket.disconnect();
     });
 
     socket.on("robot_state", (data: RobotState) => {
@@ -103,12 +90,10 @@ export function useCobotSocket({
     });
 
     socket.on("robot_error", (data) => {
-      console.error("Robot error received:", data);
       onError?.(data);
     });
 
     socket.on("error", (error) => {
-      console.error("Socket general error:", error);
       onError?.({ message: `Socket error: ${error}` });
     });
 
@@ -143,6 +128,34 @@ export function useCobotSocket({
     socketRef.current.emit("pause");
   }
 
+  function powerOn() {
+    if (!socketRef.current?.connected) {
+      onError?.({ message: "Cannot power on - not connected to robot server" });
+      return;
+    }
+    socketRef.current.emit("power_on");
+  }
+
+  function powerOff() {
+    if (!socketRef.current?.connected) {
+      onError?.({
+        message: "Cannot power off - not connected to robot server",
+      });
+      return;
+    }
+    socketRef.current.emit("power_off");
+  }
+
+  function brakeRelease() {
+    if (!socketRef.current?.connected) {
+      onError?.({
+        message: "Cannot brake release - not connected to robot server",
+      });
+      return;
+    }
+    socketRef.current.emit("brake_release");
+  }
+
   // Manual reconnect function
   function reconnect() {
     if (socketRef.current) {
@@ -168,7 +181,6 @@ export function useCobotSocket({
       });
       return;
     }
-    // Convert to array of arrays
     const setpoints = points.map((pt) => [
       pt.x,
       pt.y,
@@ -188,6 +200,9 @@ export function useCobotSocket({
     reconnect,
     socketStatus,
     isConnected: isConnected,
-    socket: socketRef.current, // Export the socket for direct access if needed
+    powerOn,
+    powerOff,
+    brakeRelease,
+    socket: socketRef.current,
   };
 }
