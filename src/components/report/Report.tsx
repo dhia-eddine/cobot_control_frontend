@@ -57,7 +57,7 @@ const Report: React.FC<ReportProps> = ({
 
   // Prepare data for charts (reuse logic from KpiDashboard)
   const totalGlueUsed = filteredData.reduce(
-    (sum, item) => sum + item.quantityGlueUsed,
+    (sum, item) => sum + (item.quantityGlueUsed ?? 0),
     0
   );
   const totalOperatingTimeMinutes = filteredData.reduce((sum, item) => {
@@ -96,7 +96,7 @@ const Report: React.FC<ReportProps> = ({
   filteredData.forEach((item) => {
     const date = new Date(item.startDate).toLocaleDateString();
     if (!glueUsageByDay[date]) glueUsageByDay[date] = 0;
-    glueUsageByDay[date] += item.quantityGlueUsed;
+    glueUsageByDay[date] += item.quantityGlueUsed ?? 0;
   });
   const glueUsageChartData = Object.keys(glueUsageByDay).map((date) => ({
     date,
@@ -110,7 +110,10 @@ const Report: React.FC<ReportProps> = ({
     const operationTimeMin = (end.getTime() - start.getTime()) / (1000 * 60);
     const efficiency = Math.min(
       100,
-      Math.max(70, 100 - (item.quantityGlueUsed / operationTimeMin) * 10)
+      Math.max(
+        70,
+        100 - ((item.quantityGlueUsed ?? 0) / (operationTimeMin || 1)) * 10
+      )
     );
     return {
       id: item.id,
@@ -126,7 +129,7 @@ const Report: React.FC<ReportProps> = ({
     const date = new Date(item.startDate).toLocaleDateString();
     if (!avgGluePerPieceByDay[date])
       avgGluePerPieceByDay[date] = { total: 0, count: 0 };
-    avgGluePerPieceByDay[date].total += item.quantityGlueUsed;
+    avgGluePerPieceByDay[date].total += item.quantityGlueUsed ?? 0;
     avgGluePerPieceByDay[date].count += 1;
   });
   const avgGluePerPieceData = Object.keys(avgGluePerPieceByDay).map((date) => ({
@@ -160,11 +163,24 @@ const Report: React.FC<ReportProps> = ({
           kpiSummary?.totalSprayingTime ||
             formatTime(
               filteredData.reduce((sum, item) => {
-                const sprayDate = new Date(item.sprayingTime);
-                const hours = sprayDate.getUTCHours();
-                const minutes = sprayDate.getUTCMinutes();
-                const seconds = sprayDate.getUTCSeconds();
-                return sum + hours * 60 + minutes + seconds / 60;
+                // If sprayingTime is number of seconds
+                if (
+                  typeof item.sprayingTime === "number" &&
+                  !isNaN(item.sprayingTime)
+                ) {
+                  return sum + item.sprayingTime / 60;
+                }
+                // If sprayingTime is a date string or object
+                if (item.sprayingTime) {
+                  const sprayDate = new Date(item.sprayingTime);
+                  if (!isNaN(sprayDate.getTime())) {
+                    const hours = sprayDate.getUTCHours();
+                    const minutes = sprayDate.getUTCMinutes();
+                    const seconds = sprayDate.getUTCSeconds();
+                    return sum + hours * 60 + minutes + seconds / 60;
+                  }
+                }
+                return sum;
               }, 0)
             ),
         ],
@@ -217,8 +233,12 @@ const Report: React.FC<ReportProps> = ({
         item.id,
         new Date(item.startDate).toLocaleString(),
         new Date(item.endDate).toLocaleString(),
-        item.quantityGlueUsed.toFixed(2),
-        new Date(item.sprayingTime).toLocaleTimeString(),
+        (item.quantityGlueUsed ?? 0).toFixed(2),
+        item.sprayingTime
+          ? typeof item.sprayingTime === "number"
+            ? formatTime(item.sprayingTime / 60)
+            : new Date(item.sprayingTime).toLocaleTimeString()
+          : "--",
         new Date(item.createdAt).toLocaleString(),
       ]),
       startY: 20,

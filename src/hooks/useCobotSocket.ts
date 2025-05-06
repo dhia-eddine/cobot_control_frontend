@@ -33,8 +33,6 @@ export function useCobotSocket({
   const [isConnected, setIsConnected] = useState(false);
 
   useEffect(() => {
-    console.log(`Attempting to connect to Socket.IO server at: ${SOCKET_URL}`);
-
     const socket = io(SOCKET_URL, {
       reconnectionAttempts: 5,
       reconnectionDelay: 1000,
@@ -50,17 +48,9 @@ export function useCobotSocket({
       setIsConnected(true);
       setReconnectAttempts(0);
       onStatus?.({ status: "connected" });
-
-      socket.on("trajectory_start", (data) => {
-        // Optionally handle
-      });
-
-      socket.on("trajectory_end", (data) => {
-        // Optionally handle
-      });
     });
 
-    socket.on("disconnect", (reason) => {
+    socket.on("disconnect", (_reason) => {
       setSocketStatus("disconnected");
       setIsConnected(false);
       onStatus?.({ status: "disconnected" });
@@ -103,7 +93,6 @@ export function useCobotSocket({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [reconnectAttempts]);
 
-  // Functions to control the robot
   function start() {
     if (!socketRef.current?.connected) {
       onError?.({ message: "Cannot start - not connected to robot server" });
@@ -156,7 +145,6 @@ export function useCobotSocket({
     socketRef.current.emit("brake_release");
   }
 
-  // Manual reconnect function
   function reconnect() {
     if (socketRef.current) {
       socketRef.current.disconnect();

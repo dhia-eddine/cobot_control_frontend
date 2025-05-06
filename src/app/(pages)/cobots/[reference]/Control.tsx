@@ -1,5 +1,5 @@
 "use client";
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import Link from "next/link";
 import axios from "axios";
 import {
@@ -10,6 +10,7 @@ import {
   Plus,
   Power,
   ShieldOff,
+  RefreshCw,
 } from "lucide-react";
 import Trajectory3DViewer from "@/components/Trajectory3DViewer";
 import { KpiSummary } from "./types";
@@ -55,12 +56,8 @@ interface ControlProps {
   stopRealTimeUpdates: () => void;
 }
 
-// Helper function
-const formatTime = (minutes: number): string => {
-  const hours = Math.floor(minutes / 60);
-  const mins = minutes % 60;
-  return `${hours}h ${mins}m`;
-};
+const safeNumber = (val: any) =>
+  typeof val === "number" && isFinite(val) ? val : 0;
 
 const Control = ({
   cobotReference,
@@ -73,7 +70,6 @@ const Control = ({
   startRealTimeUpdates,
   stopRealTimeUpdates,
 }: ControlProps) => {
-  const [speed, setSpeed] = useState<number>(60);
   const [selectedTask, setSelectedTask] = useState<string | null>(null);
   const [showTaskDropdown, setShowTaskDropdown] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
@@ -82,6 +78,23 @@ const Control = ({
   const [isConnected, setIsConnected] = useState<boolean>(false);
   const [connectionError, setConnectionError] = useState<boolean>(false);
   const [reconnecting, setReconnecting] = useState<boolean>(false);
+  const [protectiveStop, setProtectiveStop] = useState<boolean>(false);
+
+  // For status time display
+  const [trajStartTime, setTrajStartTime] = useState<number | null>(null);
+  const [trajEndTime, setTrajEndTime] = useState<number | null>(null);
+  const [trajDuration, setTrajDuration] = useState<number | null>(null);
+
+  // Live duration timer for updating the Duration field
+  const [liveDuration, setLiveDuration] = useState<number | null>(null);
+
+  // For produced pieces
+  const [producedPieces, setProducedPieces] = useState<number>(
+    safeNumber(kpiSummary?.totalProducedPieces)
+  );
+
+  // Ref to track if we are running a trajectory
+  const runningTrajectoryRef = useRef(false);
 
   const {
     start,
@@ -94,10 +107,16 @@ const Control = ({
     powerOn,
     powerOff,
     brakeRelease,
+    socket,
   } = useCobotSocket({
     onState: (state) => {
       setRobotState(state);
       if (connectionError) setConnectionError(false);
+      if (state?.safety_mode === 3) {
+        setProtectiveStop(true);
+      } else {
+        setProtectiveStop(false);
+      }
     },
     onStatus: (statusData) => {
       setRobotStatus(statusData.status);
@@ -124,6 +143,116 @@ const Control = ({
     },
   });
 
+  // Live Duration Timer Effect
+  useEffect(() => {
+    let interval: NodeJS.Timeout | undefined;
+    if (trajStartTime && !trajEndTime && robotStatus === "running") {
+      interval = setInterval(() => {
+        setLiveDuration(Math.floor(Date.now() / 1000) - trajStartTime);
+      }, 1000);
+    } else {
+      setLiveDuration(null);
+    }
+    return () => {
+      if (interval) clearInterval(interval);
+    };
+  }, [trajStartTime, trajEndTime, robotStatus]);
+
+  // Listen for trajectory events to update UI and save KPI to backend
+  useEffect(() => {
+    if (socket) {
+      const onTrajectoryStart = (data: { start_time: number }) => {
+        setTrajStartTime(data.start_time);
+        setTrajEndTime(null);
+        setTrajDuration(null);
+        runningTrajectoryRef.current = true;
+      };
+      const onTrajectoryEnd = (data: {
+        start_time: number;
+        end_time: number;
+        duration: number;
+      }) => {
+        setTrajStartTime(data.start_time);
+        setTrajEndTime(data.end_time);
+        setTrajDuration(data.duration);
+        runningTrajectoryRef.current = false;
+        setProducedPieces((prev) => safeNumber(prev) + 1);
+        setLiveDuration(null);
+
+        // Save KPI to backend
+        axios
+          .post(
+            `${API_CONFIG.API_URL}/cobots/${cobotReference}/kpis`,
+            {
+              startDate: new Date(data.start_time * 1000),
+              endDate: new Date(data.end_time * 1000),
+              sprayingTime: data.duration, // duration in seconds
+            },
+            {
+              headers: {
+                Authorization: `Bearer ${localStorage.getItem("access_token")}`,
+              },
+            }
+          )
+          .catch((err) => {
+            console.error("Failed to save KPI:", err);
+          });
+      };
+      socket.on("trajectory_start", onTrajectoryStart);
+      socket.on("trajectory_end", onTrajectoryEnd);
+
+      // Listen for stop event to save KPI as well
+      socket.on(
+        "trajectory_stopped",
+        (data: { start_time: number; end_time: number; duration: number }) => {
+          setTrajStartTime(data.start_time);
+          setTrajEndTime(data.end_time);
+          setTrajDuration(data.duration);
+          runningTrajectoryRef.current = false;
+          setProducedPieces((prev) => safeNumber(prev) + 1);
+          setLiveDuration(null);
+
+          // Save KPI to backend
+          axios
+            .post(
+              `${API_CONFIG.API_URL}/cobots/${cobotReference}/kpis`,
+              {
+                startDate: new Date(data.start_time * 1000),
+                endDate: new Date(data.end_time * 1000),
+                sprayingTime: data.duration, // duration in seconds
+              },
+              {
+                headers: {
+                  Authorization: `Bearer ${localStorage.getItem(
+                    "access_token"
+                  )}`,
+                },
+              }
+            )
+            .catch((err) => {
+              console.error("Failed to save KPI (stop):", err);
+            });
+        }
+      );
+
+      return () => {
+        socket.off("trajectory_start", onTrajectoryStart);
+        socket.off("trajectory_end", onTrajectoryEnd);
+        socket.off("trajectory_stopped");
+      };
+    }
+  }, [socket, cobotReference]);
+
+  // Sync kpiSummary produced pieces on load
+  useEffect(() => {
+    if (
+      typeof kpiSummary?.totalProducedPieces === "number" &&
+      !runningTrajectoryRef.current
+    ) {
+      setProducedPieces(safeNumber(kpiSummary.totalProducedPieces));
+    }
+  }, [kpiSummary]);
+
   useEffect(() => {
     if (socketStatus) {
       setRobotStatus(socketStatus);
@@ -134,18 +263,31 @@ const Control = ({
         setIsConnected(false);
       }
     }
-
     setIsConnected(socketConnected);
   }, [socketStatus, socketConnected]);
 
   const handleStart = async () => {
     setError(null);
+    if (!selectedTask) {
+      setError("Please select a task before starting the robot.");
+      return;
+    }
     try {
+      setTrajStartTime(Date.now() / 1000); // fallback until socket event arrives
+      setTrajEndTime(null);
+      setTrajDuration(null);
+
+      // Set the setpoints for the selected trajectory before starting!
+      const trajectory = trajectories.find((t) => t.name === selectedTask);
+      if (trajectory && trajectory.configuration) {
+        sendSetpoints(trajectory.configuration);
+      }
+
       start();
 
       await axios.post(
         `${API_CONFIG.API_URL}/cobots/${cobotReference}/start`,
-        { speed },
+        {},
         {
           headers: {
             Authorization: `Bearer ${localStorage.getItem("access_token")}`,
@@ -165,6 +307,9 @@ const Control = ({
   const handleStop = async () => {
     setError(null);
     try {
+      const stopTime = Date.now() / 1000;
+      let duration = trajStartTime ? stopTime - trajStartTime : 0;
+
       stop();
 
       await axios.post(
@@ -176,6 +321,32 @@ const Control = ({
           },
         }
       );
+
+      if (trajStartTime) {
+        setTrajEndTime(stopTime);
+        setTrajDuration(duration);
+        setProducedPieces((prev) => safeNumber(prev) + 1);
+        setLiveDuration(null);
+
+        // Save KPI on stop
+        axios
+          .post(
+            `${API_CONFIG.API_URL}/cobots/${cobotReference}/kpis`,
+            {
+              startDate: new Date(trajStartTime * 1000),
+              endDate: new Date(stopTime * 1000),
+              sprayingTime: duration,
+            },
+            {
+              headers: {
+                Authorization: `Bearer ${localStorage.getItem("access_token")}`,
+              },
+            }
+          )
+          .catch((err) => {
+            console.error("Failed to save KPI (stop):", err);
+          });
+      }
 
       if (isGeneratingKpis) {
         stopRealTimeUpdates();
@@ -206,30 +377,11 @@ const Control = ({
     }
   };
 
-  const handleExecuteTrajectory = async (trajectoryId: number) => {
-    setError(null);
-    try {
-      await axios.post(
-        `${API_CONFIG.API_URL}/cobots/${cobotReference}/trajectories/${trajectoryId}/execute`,
-        {},
-        {
-          headers: {
-            Authorization: `Bearer ${localStorage.getItem("access_token")}`,
-          },
-        }
-      );
-    } catch (err: any) {
-      setError(
-        `Failed to execute trajectory: ${err.message || "Unknown error"}`
-      );
-      console.error("Error executing trajectory:", err);
-    }
-  };
-
   const handleSelectTask = (trajectoryId: number, name: string) => {
     setSelectedTask(name);
     setShowTaskDropdown(false);
 
+    // Optionally set setpoints immediately when selecting a trajectory
     const trajectory = trajectories.find((t) => t.id === trajectoryId);
     if (trajectory && trajectory.configuration) {
       sendSetpoints(trajectory.configuration);
@@ -237,8 +389,6 @@ const Control = ({
       setError("Selected trajectory has no configuration.");
       return;
     }
-
-    handleExecuteTrajectory(trajectoryId);
   };
 
   const handleReconnect = () => {
@@ -254,6 +404,18 @@ const Control = ({
     }, 500);
   };
 
+  const handleRecover = () => {
+    if (socket) {
+      socket.emit("recover_protective_stop");
+    }
+  };
+
+  const handleEnableRobot = () => {
+    if (socket) {
+      socket.emit("enable_robot");
+    }
+  };
+
   const isButtonDisabled = (
     buttonType:
       | "start"
@@ -262,10 +424,12 @@ const Control = ({
       | "power_on"
       | "power_off"
       | "brake_release"
+      | "enable_robot"
   ): boolean => {
     if (!isConnected) return true;
     switch (buttonType) {
       case "start":
+        if (!selectedTask) return true;
         return robotStatus === "running";
       case "stop":
         return robotStatus === "stopped" || robotStatus === "disconnected";
@@ -277,10 +441,26 @@ const Control = ({
         return robotStatus === "stopped" || robotStatus === "disconnected";
       case "brake_release":
         return false;
+      case "enable_robot":
+        return false;
       default:
         return false;
     }
   };
+
+  // Helper to format seconds to HH:mm:ss
+  function formatDuration(seconds: number) {
+    if (seconds == null) return "";
+    const h = Math.floor(seconds / 3600);
+    const m = Math.floor((seconds % 3600) / 60);
+    const s = Math.floor(seconds % 60);
+    return [h, m, s].map((n) => n.toString().padStart(2, "0")).join(":");
+  }
+  function formatDate(ts: number | null) {
+    if (!ts) return "";
+    const d = new Date(ts * 1000);
+    return d.toLocaleString();
+  }
 
   return (
     <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 md:gap-6">
@@ -290,8 +470,8 @@ const Control = ({
           <button
             className="absolute top-0 bottom-0 right-0 px-4 py-3"
             onClick={() => setError(null)}
+            aria-label="Dismiss"
           >
-            <span className="sr-only">Dismiss</span>
             <svg
               className="h-6 w-6 text-red-500"
               xmlns="http://www.w3.org/2000/svg"
@@ -339,16 +519,16 @@ const Control = ({
       )}
 
       <div className="lg:col-span-2 bg-white rounded-lg shadow-md overflow-hidden border border-gray-200 flex flex-col">
-        <div className="p-4 border-b border-gray-200 flex flex-wrap gap-3 md:gap-4 items-center justify-between">
-          {/* Control buttons - wrap and stack on mobile */}
-          <div className="flex flex-wrap gap-2 w-full md:w-auto">
+        <div className="p-4 border-b border-gray-200 flex flex-col md:flex-row gap-3 md:gap-6 items-center justify-between">
+          {/* Control buttons */}
+          <div className="flex flex-wrap gap-2 w-full md:w-auto justify-center md:justify-start">
             <button
               onClick={handleStart}
               className={`${
                 isButtonDisabled("start")
                   ? "bg-gray-400 cursor-not-allowed"
                   : "bg-green-500 hover:bg-green-600"
-              } text-white px-4 py-2 rounded-lg flex items-center justify-center transition-colors w-full sm:w-auto`}
+              } text-white px-4 py-2 rounded-lg flex items-center justify-center transition-colors`}
               disabled={isButtonDisabled("start")}
             >
               <Play size={18} className="mr-2" />
@@ -360,7 +540,7 @@ const Control = ({
                 isButtonDisabled("stop")
                   ? "bg-gray-400 cursor-not-allowed"
                   : "bg-red-500 hover:bg-red-600"
-              } text-white px-4 py-2 rounded-lg flex items-center justify-center transition-colors w-full sm:w-auto`}
+              } text-white px-4 py-2 rounded-lg flex items-center justify-center transition-colors`}
               disabled={isButtonDisabled("stop")}
             >
               <Square size={18} className="mr-2" />
@@ -372,57 +552,22 @@ const Control = ({
                 isButtonDisabled("pause")
                   ? "bg-gray-400 cursor-not-allowed"
                   : "bg-yellow-500 hover:bg-yellow-600"
-              } text-white px-4 py-2 rounded-lg flex items-center justify-center transition-colors w-full sm:w-auto`}
+              } text-white px-4 py-2 rounded-lg flex items-center justify-center transition-colors`}
               disabled={isButtonDisabled("pause")}
             >
               <Pause size={18} className="mr-2" />
               Pause
             </button>
-            <button
-              onClick={powerOn}
-              className={`${
-                isButtonDisabled("power_on")
-                  ? "bg-gray-400 cursor-not-allowed"
-                  : "bg-blue-500 hover:bg-blue-600"
-              } text-white px-4 py-2 rounded-lg flex items-center justify-center transition-colors w-full sm:w-auto`}
-              disabled={isButtonDisabled("power_on")}
-            >
-              <Power size={18} className="mr-2" />
-              Power On
-            </button>
-            <button
-              onClick={powerOff}
-              className={`${
-                isButtonDisabled("power_off")
-                  ? "bg-gray-400 cursor-not-allowed"
-                  : "bg-gray-800 hover:bg-gray-900"
-              } text-white px-4 py-2 rounded-lg flex items-center justify-center transition-colors w-full sm:w-auto`}
-              disabled={isButtonDisabled("power_off")}
-            >
-              <Power size={18} className="mr-2" />
-              Power Off
-            </button>
-            <button
-              onClick={brakeRelease}
-              className={`${
-                isButtonDisabled("brake_release")
-                  ? "bg-gray-400 cursor-not-allowed"
-                  : "bg-teal-500 hover:bg-teal-600"
-              } text-white px-4 py-2 rounded-lg flex items-center justify-center transition-colors w-full sm:w-auto`}
-              disabled={isButtonDisabled("brake_release")}
-            >
-              <ShieldOff size={18} className="mr-2" />
-              Brake Release
-            </button>
           </div>
           {/* Task dropdown */}
-          <div className="relative w-full md:w-auto mt-3 md:mt-0 flex-shrink-0">
+          <div className="relative w-full md:w-auto flex justify-center md:justify-end mt-3 md:mt-0 flex-shrink-0">
             <button
-              onClick={() => setShowTaskDropdown(!showTaskDropdown)}
+              onClick={() => setShowTaskDropdown((show) => !show)}
               className="bg-blue-500 hover:bg-blue-600 text-white px-4 py-2 rounded-lg flex items-center justify-center transition-colors w-full md:w-auto"
+              style={{ minWidth: 150 }}
             >
               <List size={18} className="mr-2" />
-              Select Task
+              {selectedTask ? selectedTask : "Select Task"}
             </button>
             {showTaskDropdown && (
               <div className="absolute right-0 mt-2 w-full md:w-64 bg-white border border-gray-200 rounded-md shadow-lg z-10">
@@ -469,18 +614,19 @@ const Control = ({
           </div>
         </div>
 
-        <div className="p-4 flex-1 flex flex-col h-[300px] sm:h-80 md:h-96 bg-gray-50 items-center justify-center">
-          <div className="flex-1 flex flex-col items-center justify-center w-full">
-            <div className="w-full h-40 sm:h-48 md:h-64 bg-white border-4 border-gray-200 flex items-center justify-center mx-auto mb-4 shadow-inner overflow-hidden rounded-2xl">
-              <Trajectory3DViewer
-                points={
-                  selectedTask
-                    ? trajectories.find((t) => t.name === selectedTask)
-                        ?.configuration || []
-                    : []
-                }
-              />
-            </div>
+        {/* Trajectory3DViewer container */}
+        <div className="p-4 flex flex-col bg-gray-50">
+          <div className="w-full h-64 sm:h-72 md:h-80 bg-white border-4 border-gray-200 flex items-center justify-center mx-auto mb-4 shadow-inner overflow-hidden rounded-2xl">
+            <Trajectory3DViewer
+              points={
+                selectedTask
+                  ? trajectories.find((t) => t.name === selectedTask)
+                      ?.configuration || []
+                  : []
+              }
+            />
+          </div>
+          <div className="flex flex-col items-center">
             {selectedTask ? (
               <div className="text-sm font-medium text-gray-700 mb-2">
                 Current Task:{" "}
@@ -506,12 +652,15 @@ const Control = ({
             </div>
           </div>
         </div>
-        {/* Robot state display */}
-        <div className="p-4 overflow-x-auto">
-          <pre className="bg-gray-50 text-xs rounded p-2 whitespace-pre-wrap break-all">
-            {robotState && JSON.stringify(robotState, null, 2)}
-          </pre>
-        </div>
+
+        {/* Robot state display - only render if robotState exists */}
+        {robotState && (
+          <div className="px-4 pb-4 pt-2 overflow-x-auto">
+            <pre className="bg-gray-50 text-xs rounded p-2 whitespace-pre-wrap break-all m-0">
+              {JSON.stringify(robotState, null, 2)}
+            </pre>
+          </div>
+        )}
       </div>
 
       {/* Sidebar */}
@@ -519,27 +668,67 @@ const Control = ({
         <div className="bg-white rounded-lg shadow-md overflow-hidden border border-gray-200">
           <div className="p-4 bg-gray-50 border-b border-gray-200">
             <h3 className="text-lg font-semibold text-gray-800">
-              Speed Control
+              Robot Controls
             </h3>
           </div>
-          <div className="p-6">
-            <div className="mb-2">
-              <input
-                type="range"
-                min="10"
-                max="100"
-                value={speed}
-                onChange={(e) => setSpeed(parseInt(e.target.value))}
-                className="w-full"
-              />
-            </div>
-            <div className="flex justify-between items-center">
-              <span className="text-xs text-gray-500">Min (10%)</span>
-              <div className="text-center text-xl font-semibold text-teal-600">
-                {speed}%
-              </div>
-              <span className="text-xs text-gray-500">Max (100%)</span>
-            </div>
+          <div className="p-6 flex flex-col gap-3">
+            <button
+              onClick={powerOn}
+              className={`${
+                isButtonDisabled("power_on")
+                  ? "bg-gray-400 cursor-not-allowed"
+                  : "bg-blue-500 hover:bg-blue-600"
+              } text-white px-4 py-2 rounded-lg flex items-center justify-center transition-colors`}
+              disabled={isButtonDisabled("power_on")}
+            >
+              <Power size={18} className="mr-2" />
+              Power On
+            </button>
+            <button
+              onClick={powerOff}
+              className={`${
+                isButtonDisabled("power_off")
+                  ? "bg-gray-400 cursor-not-allowed"
+                  : "bg-gray-800 hover:bg-gray-900"
+              } text-white px-4 py-2 rounded-lg flex items-center justify-center transition-colors`}
+              disabled={isButtonDisabled("power_off")}
+            >
+              <Power size={18} className="mr-2" />
+              Power Off
+            </button>
+            <button
+              onClick={brakeRelease}
+              className={`${
+                isButtonDisabled("brake_release")
+                  ? "bg-gray-400 cursor-not-allowed"
+                  : "bg-teal-500 hover:bg-teal-600"
+              } text-white px-4 py-2 rounded-lg flex items-center justify-center transition-colors`}
+              disabled={isButtonDisabled("brake_release")}
+            >
+              <ShieldOff size={18} className="mr-2" />
+              Brake Release
+            </button>
+            <button
+              onClick={handleEnableRobot}
+              className={`${
+                isButtonDisabled("enable_robot")
+                  ? "bg-gray-400 cursor-not-allowed"
+                  : "bg-green-500 hover:bg-green-600"
+              } text-white px-4 py-2 rounded-lg flex items-center justify-center transition-colors`}
+              disabled={isButtonDisabled("enable_robot")}
+            >
+              <RefreshCw size={18} className="mr-2" />
+              Enable Robot
+            </button>
+            {protectiveStop && (
+              <button
+                onClick={handleRecover}
+                className="bg-orange-500 hover:bg-orange-600 text-white px-4 py-2 rounded-lg flex items-center justify-center"
+              >
+                <RefreshCw size={18} className="mr-2 animate-spin" />
+                Recover Protective Stop
+              </button>
+            )}
           </div>
         </div>
 
@@ -548,30 +737,61 @@ const Control = ({
             <h3 className="text-lg font-semibold text-gray-800">Status</h3>
           </div>
           <div className="p-6 space-y-3">
-            <div className="grid grid-cols-2 gap-4">
-              {kpiSummary && (
-                <>
-                  {kpiSummary.totalProducedPieces !== undefined && (
-                    <div className="bg-gray-50 p-3 rounded-lg">
-                      <div className="text-xs text-gray-500 mb-1">
-                        Produced Pieces
-                      </div>
-                      <div className="text-xl font-semibold text-teal-600">
-                        {kpiSummary.totalProducedPieces}
-                      </div>
-                    </div>
-                  )}
-                  {kpiSummary.totalSprayingTime && (
-                    <div className="bg-gray-50 p-3 rounded-lg">
-                      <div className="text-xs text-gray-500 mb-1">
-                        Total Spraying Time
-                      </div>
-                      <div className="text-xl font-semibold text-teal-600">
-                        {kpiSummary.totalSprayingTime}
-                      </div>
-                    </div>
-                  )}
-                </>
+            <div className="grid grid-cols-1 gap-4">
+              {/* Produced Pieces */}
+              <div className="bg-gray-50 p-3 rounded-lg">
+                <div className="text-xs text-gray-500 mb-1">
+                  Produced Pieces
+                </div>
+                <div className="text-xl font-semibold text-teal-600">
+                  {safeNumber(producedPieces)}
+                </div>
+              </div>
+              {/* Trajectory Times */}
+              <div className="bg-gray-50 p-3 rounded-lg">
+                <div className="text-xs text-gray-500 mb-1">
+                  Trajectory Start Time
+                </div>
+                <div className="text-sm font-medium text-gray-800">
+                  {trajStartTime ? formatDate(trajStartTime) : "--"}
+                </div>
+              </div>
+              <div className="bg-gray-50 p-3 rounded-lg">
+                <div className="text-xs text-gray-500 mb-1">
+                  Trajectory End Time
+                </div>
+                <div className="text-sm font-medium text-gray-800">
+                  {trajEndTime ? formatDate(trajEndTime) : "--"}
+                </div>
+              </div>
+              <div className="bg-gray-50 p-3 rounded-lg">
+                <div className="text-xs text-gray-500 mb-1">Duration</div>
+                <div className="text-sm font-medium text-gray-800">
+                  {(() => {
+                    if (
+                      trajStartTime &&
+                      !trajEndTime &&
+                      robotStatus === "running"
+                    ) {
+                      return formatDuration(liveDuration ?? 0);
+                    }
+                    if (trajDuration !== null) {
+                      return formatDuration(trajDuration);
+                    }
+                    return "--";
+                  })()}
+                </div>
+              </div>
+              {/* Other KPIs */}
+              {kpiSummary?.totalSprayingTime && (
+                <div className="bg-gray-50 p-3 rounded-lg">
+                  <div className="text-xs text-gray-500 mb-1">
+                    Total Spraying Time
+                  </div>
+                  <div className="text-xl font-semibold text-teal-600">
+                    {kpiSummary.totalSprayingTime}
+                  </div>
+                </div>
               )}
             </div>
 

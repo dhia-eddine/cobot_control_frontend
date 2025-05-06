@@ -158,7 +158,7 @@ const KpiDashboard = ({
 
   // 1. Calculate total quantity of glue used
   const totalGlueUsed = sortedData.reduce(
-    (sum, item) => sum + item.quantityGlueUsed,
+    (sum, item) => sum + (item.quantityGlueUsed ?? 0),
     0
   );
 
@@ -179,14 +179,13 @@ const KpiDashboard = ({
       .padStart(2, "0")}:${secs.toString().padStart(2, "0")}`;
   };
 
-  // 3. Extract spraying time (assuming it's already in minutes from the data)
-  const totalSprayingHours = sortedData.reduce((sum, item) => {
-    const sprayDate = new Date(item.sprayingTime);
-    const hours = sprayDate.getUTCHours();
-    const minutes = sprayDate.getUTCMinutes();
-    const seconds = sprayDate.getUTCSeconds();
-    // Convert everything to hours
-    return sum + hours + minutes / 60 + seconds / 3600;
+  // 3. Extract spraying time (assuming it's number of seconds for your backend)
+  const totalSprayingMinutes = sortedData.reduce((sum, item) => {
+    const sprayingSec =
+      typeof item.sprayingTime === "number" && !isNaN(item.sprayingTime)
+        ? item.sprayingTime
+        : 0;
+    return sum + sprayingSec / 60;
   }, 0);
 
   // 4. Calculate average time per piece (assuming each record represents one piece)
@@ -223,7 +222,7 @@ const KpiDashboard = ({
         if (!glueUsageByDay[date]) {
           glueUsageByDay[date] = 0;
         }
-        glueUsageByDay[date] += item.quantityGlueUsed;
+        glueUsageByDay[date] += item.quantityGlueUsed ?? 0;
       });
 
       const glueUsageChartData = Object.keys(glueUsageByDay)
@@ -267,7 +266,7 @@ const KpiDashboard = ({
       const end = new Date(item.endDate);
       operationTimeByPeriod[periodKey] +=
         (end.getTime() - start.getTime()) / (1000 * 60);
-      glueUsageByPeriod[periodKey] += item.quantityGlueUsed;
+      glueUsageByPeriod[periodKey] += item.quantityGlueUsed ?? 0;
     });
 
     // Sort keys as dates/months/years
@@ -311,7 +310,10 @@ const KpiDashboard = ({
         // Simulate efficiency (high glue usage with short operation time = lower efficiency)
         const efficiency = Math.min(
           100,
-          Math.max(70, 100 - (item.quantityGlueUsed / operationTimeMin) * 10)
+          Math.max(
+            70,
+            100 - ((item.quantityGlueUsed ?? 0) / (operationTimeMin || 1)) * 10
+          )
         );
 
         return {
@@ -347,7 +349,10 @@ const KpiDashboard = ({
       const operationTimeMin = (end.getTime() - start.getTime()) / (1000 * 60);
       const efficiency = Math.min(
         100,
-        Math.max(70, 100 - (item.quantityGlueUsed / operationTimeMin) * 10)
+        Math.max(
+          70,
+          100 - ((item.quantityGlueUsed ?? 0) / (operationTimeMin || 1)) * 10
+        )
       );
 
       // Initialize if not exists
@@ -466,7 +471,7 @@ const KpiDashboard = ({
           <div className="text-sm text-gray-500 mb-1">Total Spraying Time</div>
           <div className="text-2xl font-semibold text-gray-700">
             {props.kpiSummary?.totalSprayingTime ||
-              formatTime(totalSprayingHours * 60)}
+              formatTime(totalSprayingMinutes)}
           </div>
         </div>
 
@@ -652,7 +657,8 @@ const KpiDashboard = ({
                             glueUsageByPeriod[periodKey] = 0;
                           if (!piecesByPeriod[periodKey])
                             piecesByPeriod[periodKey] = 0;
-                          glueUsageByPeriod[periodKey] += item.quantityGlueUsed;
+                          glueUsageByPeriod[periodKey] +=
+                            item.quantityGlueUsed ?? 0;
                           piecesByPeriod[periodKey] += 1;
                         });
                         const sortFn = (a: string, b: string) => {
@@ -780,7 +786,7 @@ const KpiDashboard = ({
                     <div className="ml-3">
                       <div className="text-sm font-medium text-gray-900">
                         Operation #{item.id} - Used{" "}
-                        {item.quantityGlueUsed.toFixed(2)}L of glue over{" "}
+                        {(item.quantityGlueUsed ?? 0).toFixed(2)}L of glue over{" "}
                         {operationTime} minutes
                       </div>
                       <div className="text-xs text-gray-500">
