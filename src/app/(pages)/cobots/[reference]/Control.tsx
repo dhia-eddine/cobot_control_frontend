@@ -410,12 +410,6 @@ const Control = ({
     }
   };
 
-  const handleEnableRobot = () => {
-    if (socket) {
-      socket.emit("enable_robot");
-    }
-  };
-
   const isButtonDisabled = (
     buttonType:
       | "start"
@@ -424,7 +418,6 @@ const Control = ({
       | "power_on"
       | "power_off"
       | "brake_release"
-      | "enable_robot"
   ): boolean => {
     if (!isConnected) return true;
     switch (buttonType) {
@@ -440,8 +433,6 @@ const Control = ({
       case "power_off":
         return robotStatus === "stopped" || robotStatus === "disconnected";
       case "brake_release":
-        return false;
-      case "enable_robot":
         return false;
       default:
         return false;
@@ -707,18 +698,6 @@ const Control = ({
             >
               <ShieldOff size={18} className="mr-2" />
               Brake Release
-            </button>
-            <button
-              onClick={handleEnableRobot}
-              className={`${
-                isButtonDisabled("enable_robot")
-                  ? "bg-gray-400 cursor-not-allowed"
-                  : "bg-green-500 hover:bg-green-600"
-              } text-white px-4 py-2 rounded-lg flex items-center justify-center transition-colors`}
-              disabled={isButtonDisabled("enable_robot")}
-            >
-              <RefreshCw size={18} className="mr-2" />
-              Enable Robot
             </button>
             {protectiveStop && (
               <button
