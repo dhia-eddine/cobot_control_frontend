@@ -319,7 +319,7 @@ const KpiDashboard = ({
         return {
           id: item.id,
           date: new Date(item.startDate).toLocaleDateString(),
-          efficiency: Math.round(efficiency),
+          efficiency: parseFloat(efficiency.toFixed(1)),
         };
       });
     }
