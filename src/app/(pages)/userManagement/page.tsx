@@ -2,12 +2,13 @@
 
 import UsersManagementLayout from "./UsersManagementLayout";
 import { useState, useEffect } from "react";
-import { PlusCircle, Trash2, Edit, Search } from "lucide-react";
+import { PlusCircle, Trash2, Edit, Search, Eye } from "lucide-react";
 import axios from "axios";
 import { useRouter } from "next/navigation";
 import "../../globals.css";
 import CreateUserModal from "@/components/users/CreateUserModal";
 import EditUserModal from "@/components/users/EditUserModal";
+import UserDetailsModal from "@/components/users/UserDetailsModal";
 import { API_CONFIG } from "@/configs";
 
 interface User {
@@ -26,6 +27,8 @@ const UserManagement = () => {
   const [createModalOpen, setCreateModalOpen] = useState<boolean>(false);
   const [editModalOpen, setEditModalOpen] = useState<boolean>(false);
   const [currentUser, setCurrentUser] = useState<User | null>(null);
+  const [userDetailsModalOpen, setUserDetailsModalOpen] =
+    useState<boolean>(false);
 
   useEffect(() => {
     const token = localStorage.getItem("access_token");
@@ -81,6 +84,11 @@ const UserManagement = () => {
   const openEditModal = (user: User) => {
     setCurrentUser(user);
     setEditModalOpen(true);
+  };
+
+  const openUserDetailsModal = (user: User) => {
+    setCurrentUser(user);
+    setUserDetailsModalOpen(true);
   };
 
   const resetForm = () => {
@@ -188,7 +196,12 @@ const UserManagement = () => {
                       <td className="px-3 md:px-6 py-3 md:py-4 whitespace-nowrap text-xs md:text-sm text-gray-900">
                         {user.id}
                       </td>
-                      <td className="px-3 md:px-6 py-3 md:py-4 whitespace-nowrap text-xs md:text-sm font-medium text-gray-900">
+                      <td
+                        className="px-3 md:px-6 py-3 md:py-4 whitespace-nowrap text-xs md:text-sm font-medium text-gray-900 cursor-pointer hover:underline"
+                        onClick={() => openUserDetailsModal(user)}
+                        title="View details"
+                        style={{ minWidth: 100 }}
+                      >
                         {user.name}
                       </td>
                       <td className="px-3 md:px-6 py-3 md:py-4 whitespace-nowrap text-xs md:text-sm text-gray-500 hidden md:table-cell">
@@ -207,6 +220,14 @@ const UserManagement = () => {
                       </td>
                       <td className="px-3 md:px-6 py-3 md:py-4 whitespace-nowrap text-xs md:text-sm font-medium text-center">
                         <div className="flex flex-col md:flex-row items-center gap-2 justify-center">
+                          <button
+                            onClick={() => openUserDetailsModal(user)}
+                            className="bg-gray-200 hover:bg-gray-300 text-gray-700 px-2 py-1 md:px-3 md:py-1.5 rounded flex items-center justify-center gap-1 transition-colors w-full md:w-auto text-xs"
+                            title="View details"
+                          >
+                            <Eye size={14} />
+                            <span className="hidden sm:inline">View</span>
+                          </button>
                           <button
                             onClick={() => openEditModal(user)}
                             className="bg-green-500 hover:bg-green-600 text-white px-2 py-1 md:px-3 md:py-1.5 rounded flex items-center justify-center gap-1 transition-colors w-full md:w-auto text-xs"
@@ -263,6 +284,15 @@ const UserManagement = () => {
           }}
           currentUser={currentUser}
           onUserUpdated={fetchUsers}
+        />
+
+        <UserDetailsModal
+          isOpen={userDetailsModalOpen}
+          onClose={() => {
+            setUserDetailsModalOpen(false);
+            resetForm();
+          }}
+          user={currentUser}
         />
       </div>
     </UsersManagementLayout>
