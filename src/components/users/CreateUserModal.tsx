@@ -16,6 +16,8 @@ interface CreateUserModalProps {
   onUserCreated: () => void;
 }
 
+const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
 export const CreateUserModal: React.FC<CreateUserModalProps> = ({
   isOpen,
   onClose,
@@ -28,6 +30,7 @@ export const CreateUserModal: React.FC<CreateUserModalProps> = ({
     role: "operator",
   });
   const [error, setError] = useState<string | null>(null);
+  const [checkingEmail, setCheckingEmail] = useState(false);
 
   const handleInputChange = (
     e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>
@@ -37,11 +40,46 @@ export const CreateUserModal: React.FC<CreateUserModalProps> = ({
       ...formData,
       [name]: value,
     });
+    if (name === "email") setError(null); // reset error on email change
+  };
+
+  // Async email existence check
+  const checkEmailExists = async (email: string) => {
+    try {
+      setCheckingEmail(true);
+      const resp = await axios.get(
+        `${API_CONFIG.API_URL}/users/check-email?email=${encodeURIComponent(
+          email
+        )}`,
+        {
+          headers: {
+            Authorization: `Bearer ${localStorage.getItem("access_token")}`,
+          },
+        }
+      );
+      setCheckingEmail(false);
+      return resp.data.exists;
+    } catch (err) {
+      setCheckingEmail(false);
+      return false; // If error, assume not exists for now
+    }
   };
 
   const handleCreateUser = async () => {
     try {
       setError(null);
+      // Email format check
+      if (!emailRegex.test(formData.email)) {
+        setError("Please enter a valid email address.");
+        return;
+      }
+
+      // Email existence check
+      const exists = await checkEmailExists(formData.email);
+      if (exists) {
+        setError("This email already exists. Please use a different email.");
+        return;
+      }
 
       const endpoint =
         formData.role === "admin"
@@ -78,7 +116,6 @@ export const CreateUserModal: React.FC<CreateUserModalProps> = ({
             },
           }
         );
-
         newUser = updateResponse.data;
       } else {
         const userResponse = await axios.get(
@@ -89,7 +126,6 @@ export const CreateUserModal: React.FC<CreateUserModalProps> = ({
             },
           }
         );
-
         newUser = userResponse.data;
       }
 
@@ -139,6 +175,13 @@ export const CreateUserModal: React.FC<CreateUserModalProps> = ({
               onChange={handleInputChange}
               className="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-teal-500 text-sm md:text-base"
               required
+              onBlur={async (e) => {
+                // Validate format and check existence on blur
+                if (e.target.value && emailRegex.test(e.target.value)) {
+                  const exists = await checkEmailExists(e.target.value);
+                  if (exists) setError("This email already exists.");
+                }
+              }}
             />
           </div>
           <div>
@@ -168,6 +211,7 @@ export const CreateUserModal: React.FC<CreateUserModalProps> = ({
               <option value="operator">Operator</option>
             </select>
           </div>
+          {error && <div className="text-red-600 text-sm mt-2">{error}</div>}
         </div>
         <div className="flex justify-end gap-3 mt-6">
           <button
@@ -178,9 +222,10 @@ export const CreateUserModal: React.FC<CreateUserModalProps> = ({
           </button>
           <button
             onClick={handleCreateUser}
+            disabled={!!error || checkingEmail}
             className="px-3 py-2 bg-teal-500 rounded-md text-white hover:bg-teal-600 transition-colors text-sm md:text-base"
           >
-            Add User
+            Create
           </button>
         </div>
       </div>
