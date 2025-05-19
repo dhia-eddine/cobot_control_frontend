@@ -2,7 +2,15 @@
 
 import UsersManagementLayout from "./UsersManagementLayout";
 import { useState, useEffect } from "react";
-import { PlusCircle, Trash2, Edit, Search, Eye } from "lucide-react";
+import {
+  PlusCircle,
+  Trash2,
+  Edit,
+  Search,
+  Eye,
+  ChevronLeft,
+  ChevronRight,
+} from "lucide-react";
 import axios from "axios";
 import { useRouter } from "next/navigation";
 import "../../globals.css";
@@ -18,6 +26,14 @@ interface User {
   role: "admin" | "operator";
 }
 
+interface PaginationResponse {
+  data: User[];
+  page: number;
+  firstPage: number;
+  lastPage: number;
+  total: number;
+}
+
 const UserManagement = () => {
   const router = useRouter();
   const [users, setUsers] = useState<User[]>([]);
@@ -30,35 +46,54 @@ const UserManagement = () => {
   const [userDetailsModalOpen, setUserDetailsModalOpen] =
     useState<boolean>(false);
 
+  // Pagination states
+  const [page, setPage] = useState<number>(1);
+  const [lastPage, setLastPage] = useState<number>(1);
+  const [isMobile, setIsMobile] = useState<boolean>(false);
+
+  // Responsive: Detect mobile device for pagination limit
+  useEffect(() => {
+    const checkMobile = () => setIsMobile(window.innerWidth <= 640);
+    checkMobile();
+    window.addEventListener("resize", checkMobile);
+    return () => window.removeEventListener("resize", checkMobile);
+  }, []);
+
+  const limit = isMobile ? 4 : 8;
+
   useEffect(() => {
     const token = localStorage.getItem("access_token");
     if (!token) {
       router.push("/login");
       return;
     }
-
     fetchUsers();
-  }, [router]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [router, page, limit]);
 
   const fetchUsers = async () => {
     try {
       setLoading(true);
-      const response = await axios.get(`${API_CONFIG.API_URL}/users`, {
-        headers: {
-          Authorization: `Bearer ${localStorage.getItem("access_token")}`,
-        },
-      });
-      setUsers(response.data);
+      const response = await axios.get<PaginationResponse>(
+        `${API_CONFIG.API_URL}/users?page=${page}&limit=${limit}`,
+        {
+          headers: {
+            Authorization: `Bearer ${localStorage.getItem("access_token")}`,
+          },
+        }
+      );
+      setUsers(response.data.data);
+      setLastPage(response.data.lastPage);
       setError(null);
     } catch (err) {
       const errorResponse = (err as any)?.response;
-
       if (errorResponse?.status === 403) {
         router.push("/dashboard");
         return;
       }
-
       setError("Failed to fetch users. Please try again later.");
+      setUsers([]);
+      setLastPage(1);
       console.error("Error fetching users:", err);
     } finally {
       setLoading(false);
@@ -95,11 +130,32 @@ const UserManagement = () => {
     setCurrentUser(null);
   };
 
+  // For current page's serial number calculation
+  const getSerialNumber = (index: number) => (page - 1) * limit + index + 1;
+
+  // Local filtering for search (if you want server-side search, adjust fetch logic)
   const filteredUsers = users.filter(
     (user) =>
       user.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
       user.email.toLowerCase().includes(searchTerm.toLowerCase())
   );
+
+  const handlePrev = () => setPage((prev) => Math.max(1, prev - 1));
+  const handleNext = () => setPage((prev) => Math.min(lastPage, prev + 1));
+  const handleGoToPage = (p: number) => setPage(p);
+
+  // Pagination buttons logic: show at most 5 page buttons, centered on current
+  const getPageNumbers = (): number[] => {
+    const totalNumbers = 5;
+    let start = Math.max(1, page - 2);
+    let end = Math.min(lastPage, start + totalNumbers - 1);
+    if (end - start < totalNumbers - 1) {
+      start = Math.max(1, end - totalNumbers + 1);
+    }
+    const arr = [];
+    for (let i = start; i <= end; i++) arr.push(i);
+    return arr;
+  };
 
   return (
     <UsersManagementLayout>
@@ -159,42 +215,30 @@ const UserManagement = () => {
                 <thead className="bg-gray-50">
                   <tr>
                     <th
-                      scope="col"
                       className="px-3 md:px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider"
+                      style={{ width: 48 }}
                     >
-                      ID
+                      #
                     </th>
-                    <th
-                      scope="col"
-                      className="px-3 md:px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider"
-                    >
+                    <th className="px-3 md:px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
                       Username
                     </th>
-                    <th
-                      scope="col"
-                      className="px-3 md:px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider hidden md:table-cell"
-                    >
+                    <th className="px-3 md:px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider hidden md:table-cell">
                       Email
                     </th>
-                    <th
-                      scope="col"
-                      className="px-3 md:px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider"
-                    >
+                    <th className="px-3 md:px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
                       Role
                     </th>
-                    <th
-                      scope="col"
-                      className="px-3 md:px-6 py-3 text-center text-xs font-medium text-gray-500 uppercase tracking-wider"
-                    >
+                    <th className="px-3 md:px-6 py-3 text-center text-xs font-medium text-gray-500 uppercase tracking-wider">
                       Actions
                     </th>
                   </tr>
                 </thead>
                 <tbody className="bg-white divide-y divide-gray-200">
-                  {filteredUsers.map((user) => (
+                  {filteredUsers.map((user, idx) => (
                     <tr key={user.id} className="hover:bg-gray-50">
-                      <td className="px-3 md:px-6 py-3 md:py-4 whitespace-nowrap text-xs md:text-sm text-gray-900">
-                        {user.id}
+                      <td className="px-3 md:px-6 py-3 md:py-4 whitespace-nowrap text-xs md:text-sm text-gray-900 font-semibold">
+                        {getSerialNumber(idx)}
                       </td>
                       <td
                         className="px-3 md:px-6 py-3 md:py-4 whitespace-nowrap text-xs md:text-sm font-medium text-gray-900 cursor-pointer hover:underline"
@@ -264,6 +308,51 @@ const UserManagement = () => {
                 </div>
               )}
             </div>
+          </div>
+        )}
+
+        {/* Pagination */}
+        {lastPage > 1 && (
+          <div className="flex justify-center mt-8 mb-4">
+            <nav className="inline-flex items-center space-x-2">
+              <button
+                onClick={handlePrev}
+                disabled={page === 1}
+                aria-label="Previous"
+                className={`px-3 py-1 rounded-md border ${
+                  page === 1
+                    ? "bg-gray-200 text-gray-400 cursor-not-allowed"
+                    : "bg-white hover:bg-gray-100 text-gray-700"
+                }`}
+              >
+                <ChevronLeft size={18} />
+              </button>
+              {getPageNumbers().map((p) => (
+                <button
+                  key={p}
+                  onClick={() => handleGoToPage(p)}
+                  className={`px-3 py-1 rounded-md border ${
+                    p === page
+                      ? "bg-teal-500 text-white"
+                      : "bg-white hover:bg-gray-100 text-gray-700"
+                  }`}
+                >
+                  {p}
+                </button>
+              ))}
+              <button
+                onClick={handleNext}
+                disabled={page === lastPage}
+                aria-label="Next"
+                className={`px-3 py-1 rounded-md border ${
+                  page === lastPage
+                    ? "bg-gray-200 text-gray-400 cursor-not-allowed"
+                    : "bg-white hover:bg-gray-100 text-gray-700"
+                }`}
+              >
+                <ChevronRight size={18} />
+              </button>
+            </nav>
           </div>
         )}
 

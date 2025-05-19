@@ -29,6 +29,13 @@ import { KpiSummary, Kpi } from "./types";
 import Report from "../../../../components/report/Report";
 import { API_CONFIG } from "@/configs";
 
+interface User {
+  id: number;
+  name: string;
+  email: string;
+  role: "admin" | "operator";
+}
+
 interface KpiDashboardProps {
   cobotReference: string;
   kpiSummary: KpiSummary | null;
@@ -41,7 +48,6 @@ const KpiDashboard = ({
   cobotReference = "UR-test",
   ...props
 }: KpiDashboardProps) => {
-  // null means no time period filtering (show all data)
   const [activeTab, setActiveTab] = useState<string | null>(null);
   const [data, setData] = useState<Kpi[]>([]);
   const [isGeneratingKpis, setIsGeneratingKpis] = useState(false);
@@ -51,6 +57,9 @@ const KpiDashboard = ({
   const [showReportModal, setShowReportModal] = useState(false);
   const [reportStart, setReportStart] = useState<string>("");
   const [reportEnd, setReportEnd] = useState<string>("");
+
+  // --- State for Current User ---
+  const [currentUser, setCurrentUser] = useState<User | null>(null);
 
   // Fetch KPI data
   const fetchKpiData = async () => {
@@ -75,6 +84,33 @@ const KpiDashboard = ({
       setIsLoading(false);
     }
   };
+
+  // --- Fetch Current User (for role) ---
+  useEffect(() => {
+    const token = localStorage.getItem("access_token");
+    if (!token) {
+      setCurrentUser(null);
+      return;
+    }
+    try {
+      const payload = JSON.parse(atob(token.split(".")[1]));
+      const userId = payload.sub;
+      fetch(`${API_CONFIG.API_URL}/users/${userId}`, {
+        headers: { Authorization: `Bearer ${token}` },
+      })
+        .then((res) => (res.ok ? res.json() : null))
+        .then((user: User | null) => {
+          if (user && (user.role === "admin" || user.role === "operator")) {
+            setCurrentUser(user);
+          } else {
+            setCurrentUser(null);
+          }
+        })
+        .catch(() => setCurrentUser(null));
+    } catch {
+      setCurrentUser(null);
+    }
+  }, []);
 
   // Start real-time KPI updates
   const startRealTimeUpdates = async () => {
@@ -131,7 +167,6 @@ const KpiDashboard = ({
   useEffect(() => {
     fetchKpiData();
 
-    // Cleanup function
     return () => {
       if (isGeneratingKpis) {
         stopRealTimeUpdates();
@@ -143,10 +178,8 @@ const KpiDashboard = ({
   // Handle time period button clicks
   const handleTabClick = (tabName: string) => {
     if (activeTab === tabName) {
-      // If clicking the same tab, toggle it off (set to null)
       setActiveTab(null);
     } else {
-      // Otherwise, set the new tab
       setActiveTab(tabName);
     }
   };
@@ -179,7 +212,7 @@ const KpiDashboard = ({
       .padStart(2, "0")}:${secs.toString().padStart(2, "0")}`;
   };
 
-  // 3. Extract spraying time (assuming it's number of seconds for your backend)
+  // 3. Extract spraying time
   const totalSprayingMinutes = sortedData.reduce((sum, item) => {
     const sprayingSec =
       typeof item.sprayingTime === "number" && !isNaN(item.sprayingTime)
@@ -188,14 +221,13 @@ const KpiDashboard = ({
     return sum + sprayingSec / 60;
   }, 0);
 
-  // 4. Calculate average time per piece (assuming each record represents one piece)
+  // 4. Calculate average time per piece
   const avgTimePerPiece =
     sortedData.length > 0 ? totalOperatingTimeMinutes / sortedData.length : 0;
 
   // Function to group data by time period (day, month, year) or show all data
   const getGroupedData = (periodType: string | null) => {
     if (periodType === null) {
-      // 5. Prepare data for operation time chart by day (original implementation)
       const operationTimeByDay: Record<string, number> = {};
       sortedData.forEach((item) => {
         const date = new Date(item.startDate).toLocaleDateString();
@@ -215,7 +247,6 @@ const KpiDashboard = ({
           minutes: operationTimeByDay[date],
         }));
 
-      // 6. Prepare data for glue usage chart (original implementation)
       const glueUsageByDay: Record<string, number> = {};
       sortedData.forEach((item) => {
         const date = new Date(item.startDate).toLocaleDateString();
@@ -235,7 +266,6 @@ const KpiDashboard = ({
       return { operationTimeChartData, glueUsageChartData };
     }
 
-    // If a period type is selected, group by that period
     const operationTimeByPeriod: Record<string, number> = {};
     const glueUsageByPeriod: Record<string, number> = {};
 
@@ -243,7 +273,6 @@ const KpiDashboard = ({
       const date = new Date(item.startDate);
       let periodKey: string;
 
-      // Group by the selected period
       if (periodType === "day") {
         periodKey = date.toLocaleDateString();
       } else if (periodType === "month") {
@@ -251,17 +280,14 @@ const KpiDashboard = ({
           .toString()
           .padStart(2, "0")}`;
       } else {
-        // year
         periodKey = date.getFullYear().toString();
       }
 
-      // Initialize if not exists
       if (!operationTimeByPeriod[periodKey]) {
         operationTimeByPeriod[periodKey] = 0;
         glueUsageByPeriod[periodKey] = 0;
       }
 
-      // Add data
       const start = new Date(item.startDate);
       const end = new Date(item.endDate);
       operationTimeByPeriod[periodKey] +=
@@ -269,7 +295,6 @@ const KpiDashboard = ({
       glueUsageByPeriod[periodKey] += item.quantityGlueUsed ?? 0;
     });
 
-    // Sort keys as dates/months/years
     const sortFn = (a: string, b: string) => {
       if (periodType === "year") {
         return parseInt(a) - parseInt(b);
@@ -294,20 +319,16 @@ const KpiDashboard = ({
     return { operationTimeChartData, glueUsageChartData };
   };
 
-  // Get data based on active tab
   const { operationTimeChartData, glueUsageChartData } =
     getGroupedData(activeTab);
 
-  // Group efficiency data by period for the line chart or show all data
   const getEfficiencyData = (periodType: string | null) => {
     if (periodType === null) {
       return sortedData.map((item, index) => {
-        // Calculate efficiency based on glue usage and operation time
         const start = new Date(item.startDate);
         const end = new Date(item.endDate);
         const operationTimeMin =
           (end.getTime() - start.getTime()) / (1000 * 60);
-        // Simulate efficiency (high glue usage with short operation time = lower efficiency)
         const efficiency = Math.min(
           100,
           Math.max(
@@ -331,7 +352,6 @@ const KpiDashboard = ({
       const date = new Date(item.startDate);
       let periodKey: string;
 
-      // Group by the selected period
       if (periodType === "day") {
         periodKey = date.toLocaleDateString();
       } else if (periodType === "month") {
@@ -339,11 +359,9 @@ const KpiDashboard = ({
           .toString()
           .padStart(2, "0")}`;
       } else {
-        // year
         periodKey = date.getFullYear().toString();
       }
 
-      // Calculate efficiency
       const start = new Date(item.startDate);
       const end = new Date(item.endDate);
       const operationTimeMin = (end.getTime() - start.getTime()) / (1000 * 60);
@@ -355,17 +373,14 @@ const KpiDashboard = ({
         )
       );
 
-      // Initialize if not exists
       if (!efficiencyByPeriod[periodKey]) {
         efficiencyByPeriod[periodKey] = { total: 0, count: 0 };
       }
 
-      // Add data
       efficiencyByPeriod[periodKey].total += efficiency;
       efficiencyByPeriod[periodKey].count += 1;
     });
 
-    // Sort keys as dates/months/years
     const sortFn = (a: string, b: string) => {
       if (periodType === "year") {
         return parseInt(a) - parseInt(b);
@@ -373,7 +388,6 @@ const KpiDashboard = ({
       return new Date(a).getTime() - new Date(b).getTime();
     };
 
-    // Calculate averages and format for chart
     return Object.keys(efficiencyByPeriod)
       .sort(sortFn)
       .map((period, index) => ({
@@ -387,8 +401,7 @@ const KpiDashboard = ({
 
   const efficiencyData = getEfficiencyData(activeTab);
 
-  // 7. Prepare data for pie chart (total glue used vs remaining)
-  const totalGlueCapacity = 20; // Assuming 20L capacity from your UI example
+  const totalGlueCapacity = 20;
   const remainingGlue = totalGlueCapacity - totalGlueUsed;
 
   const glueStatusData = [
@@ -396,7 +409,6 @@ const KpiDashboard = ({
     { name: "Remaining", value: Math.max(0, remainingGlue), color: "#e2e8f0" },
   ];
 
-  // Get the title for time period display
   const getPeriodTitle = (baseTitle: string) => {
     if (activeTab === null) {
       return `${baseTitle}`;
@@ -406,7 +418,6 @@ const KpiDashboard = ({
     }`;
   };
 
-  // Format current date and time
   const currentDateTime = new Date(Date.now() + 60 * 60 * 1000)
     .toISOString()
     .replace("T", " ")
@@ -424,7 +435,6 @@ const KpiDashboard = ({
         </div>
       )}
 
-      {/* Date and time header */}
       <div className="flex justify-between items-center">
         <div className="text-sm text-gray-500">
           Current Date: {currentDateTime}
@@ -770,7 +780,6 @@ const KpiDashboard = ({
               .slice(-4)
               .reverse()
               .map((item, index) => {
-                // Calculate activities based on the data
                 const operationTime = (
                   (new Date(item.endDate).getTime() -
                     new Date(item.startDate).getTime()) /
@@ -808,12 +817,14 @@ const KpiDashboard = ({
 
       {/* Control Buttons */}
       <div className="flex justify-end space-x-4">
-        <button
-          className="bg-blue-500 hover:bg-blue-600 text-white py-2 px-4 rounded"
-          onClick={() => setShowReportModal(true)}
-        >
-          Report PDF
-        </button>
+        {currentUser?.role === "admin" && (
+          <button
+            className="bg-blue-500 hover:bg-blue-600 text-white py-2 px-4 rounded"
+            onClick={() => setShowReportModal(true)}
+          >
+            Report PDF
+          </button>
+        )}
       </div>
 
       {/* Report Modal */}

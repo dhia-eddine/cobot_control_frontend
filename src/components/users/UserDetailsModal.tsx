@@ -11,17 +11,22 @@ interface UserDetailsModalProps {
   isOpen: boolean;
   onClose: () => void;
   user: User | null;
+  hideId?: boolean; // <-- add this prop
 }
 
 const UserDetailsModal: React.FC<UserDetailsModalProps> = ({
   isOpen,
   onClose,
   user,
+  hideId = false,
 }) => {
   if (!isOpen || !user) return null;
 
   return (
-    <div className="fixed inset-0 bg-gray-600 bg-opacity-50 flex items-center justify-center z-50 p-4">
+    <div
+      className="fixed inset-0 bg-gray-600 bg-opacity-50 flex items-center justify-center z-50 p-4"
+      style={{ zIndex: 9999 }}
+    >
       <div className="bg-white rounded-lg shadow-xl p-4 md:p-6 w-full max-w-md max-h-[90vh] overflow-y-auto">
         <div className="flex justify-between items-center mb-4 md:mb-6">
           <h2 className="text-xl md:text-2xl font-bold text-gray-800">
@@ -36,10 +41,6 @@ const UserDetailsModal: React.FC<UserDetailsModalProps> = ({
           </button>
         </div>
         <div className="space-y-4">
-          <div>
-            <span className="block font-semibold text-gray-700">ID:</span>
-            <span className="text-gray-900">{user.id}</span>
-          </div>
           <div>
             <span className="block font-semibold text-gray-700">Name:</span>
             <span className="text-gray-900">{user.name}</span>
