@@ -13,12 +13,12 @@ const Trajectory3DViewer = dynamic(
 );
 
 interface TrajectoryPoint {
-  x: number;
-  y: number;
-  z: number;
-  roll: number;
-  pitch: number;
-  yaw: number;
+  x: number; // Meters (-1 to 1)
+  y: number; // Meters (-1 to 1)
+  z: number; // Meters (-1 to 1)
+  roll: number; // Radians (-PI to PI)
+  pitch: number; // Radians (-PI to PI)
+  yaw: number; // Radians (-PI to PI)
 }
 
 const CreateTrajectory = () => {
@@ -27,21 +27,20 @@ const CreateTrajectory = () => {
   const cobotReference = params.reference as string;
 
   const [trajectoryName, setTrajectoryName] = useState<string>("");
-  // Start with no points
-  const [points, setPoints] = useState<TrajectoryPoint[]>([]);
+  const [points, setPoints] = useState<TrajectoryPoint[]>([]); // Stores converted points
   const [currentPoint, setCurrentPoint] = useState<TrajectoryPoint>({
-    x: 0,
-    y: 0,
-    z: 0,
-    roll: 0,
-    pitch: 0,
-    yaw: 0,
+    // Represents UI input values
+    x: 0, // UI will be -360 to 360
+    y: 0, // UI will be -360 to 360
+    z: 0, // UI will be -360 to 360
+    roll: 0, // UI will be -360 to 360 degrees
+    pitch: 0, // UI will be -360 to 360 degrees
+    yaw: 0, // UI will be -360 to 360 degrees
   });
   const [loading, setLoading] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
-  const [savedPoints, setSavedPoints] = useState<string[]>([]);
+  const [savedPointsStrings, setSavedPointsStrings] = useState<string[]>([]);
 
-  // Control sliders for robot position
   const handlePositionChange = (joint: string, value: number) => {
     const updatedPoint = { ...currentPoint };
 
@@ -69,16 +68,47 @@ const CreateTrajectory = () => {
     setCurrentPoint(updatedPoint);
   };
 
+  const normalizeAngle = (degrees: number): number => {
+    // Convert degrees (-360 to 360) to radians
+    let radians = degrees * (Math.PI / 180);
+    // Normalize radians to -PI to PI range
+    radians = radians % (2 * Math.PI); // Bring into range (-2PI, 2PI)
+    if (radians > Math.PI) {
+      radians -= 2 * Math.PI;
+    } else if (radians < -Math.PI) {
+      radians += 2 * Math.PI;
+    }
+    return radians;
+  };
+
   const savePoint = () => {
-    setPoints([...points, { ...currentPoint }]);
-    const pointStr = `b=${currentPoint.x}, s=${currentPoint.y}, e=${currentPoint.z}, w1=${currentPoint.roll}, w2=${currentPoint.pitch}, w3=${currentPoint.yaw}`;
-    setSavedPoints([...savedPoints, pointStr]);
+    const convertedPoint: TrajectoryPoint = {
+      x: currentPoint.x / 360, // Scale UI input (-360 to 360) to meters (-1 to 1)
+      y: currentPoint.y / 360, // Scale UI input (-360 to 360) to meters (-1 to 1)
+      z: currentPoint.z / 360, // Scale UI input (-360 to 360) to meters (-1 to 1)
+      roll: normalizeAngle(currentPoint.roll),
+      pitch: normalizeAngle(currentPoint.pitch),
+      yaw: normalizeAngle(currentPoint.yaw),
+    };
+
+    setPoints([...points, convertedPoint]);
+
+    const pointStr = `x=${convertedPoint.x.toFixed(
+      3
+    )}m, y=${convertedPoint.y.toFixed(3)}m, z=${convertedPoint.z.toFixed(
+      3
+    )}m, roll=${convertedPoint.roll.toFixed(
+      3
+    )}rad, pitch=${convertedPoint.pitch.toFixed(
+      3
+    )}rad, yaw=${convertedPoint.yaw.toFixed(3)}rad`;
+    setSavedPointsStrings([...savedPointsStrings, pointStr]);
   };
 
   const resetTrajectory = () => {
     setPoints([]);
     setCurrentPoint({ x: 0, y: 0, z: 0, roll: 0, pitch: 0, yaw: 0 });
-    setSavedPoints([]);
+    setSavedPointsStrings([]);
   };
 
   const saveTrajectory = async () => {
@@ -86,12 +116,10 @@ const CreateTrajectory = () => {
       setError("Trajectory name is required");
       return;
     }
-
     if (points.length < 1) {
       setError("At least one saved point is required");
       return;
     }
-
     if (!cobotReference) {
       setError(
         "Cobot reference is missing. Please try again or contact support."
@@ -99,14 +127,13 @@ const CreateTrajectory = () => {
       console.error("Missing cobotReference:", cobotReference);
       return;
     }
-
     try {
       setLoading(true);
       await axios.post(
         `${API_CONFIG.API_URL}/cobots/${cobotReference}/trajectories/create`,
         {
           name: trajectoryName,
-          configuration: points,
+          configuration: points, // Send converted points
         },
         {
           headers: {
@@ -114,7 +141,6 @@ const CreateTrajectory = () => {
           },
         }
       );
-
       router.push(`/cobots/${cobotReference}`);
     } catch (err) {
       setError("Failed to save trajectory. Please try again.");
@@ -129,13 +155,12 @@ const CreateTrajectory = () => {
       setError("At least one saved point is required");
       return;
     }
-
     try {
       setLoading(true);
       await axios.post(
         `${API_CONFIG.API_URL}/cobots/${cobotReference}/trajectories/execute`,
         {
-          configuration: points,
+          configuration: points, // Send converted points
         },
         {
           headers: {
@@ -143,7 +168,6 @@ const CreateTrajectory = () => {
           },
         }
       );
-
       setError(null);
     } catch (err) {
       setError("Failed to execute trajectory. Please try again.");
@@ -197,48 +221,48 @@ const CreateTrajectory = () => {
 
           <div className="space-y-2 sm:space-y-4">
             <h3 className="text-base sm:text-lg font-semibold text-gray-700">
-              Position Control
+              Position Control (UI units: Degrees)
             </h3>
 
             <div className="space-y-2 sm:space-y-4">
               {[
                 {
-                  label: "Base Rotation",
+                  label: "Base Rotation (X)", // UI input range: -360 to 360
                   joint: "baseRotation",
                   min: -360,
                   max: 360,
                   value: currentPoint.x,
                 },
                 {
-                  label: "Shoulder",
+                  label: "Shoulder (Y)", // UI input range: -360 to 360
                   joint: "shoulder",
-                  min: -180,
-                  max: 180,
+                  min: -360,
+                  max: 360,
                   value: currentPoint.y,
                 },
                 {
-                  label: "Elbow",
+                  label: "Elbow (Z)", // UI input range: -360 to 360
                   joint: "elbow",
-                  min: -180,
-                  max: 180,
+                  min: -360,
+                  max: 360,
                   value: currentPoint.z,
                 },
                 {
-                  label: "Wrist 1",
+                  label: "Wrist 1 (Roll)", // UI input range: -360 to 360 deg
                   joint: "wrist1",
-                  min: -180,
-                  max: 180,
+                  min: -360,
+                  max: 360,
                   value: currentPoint.roll,
                 },
                 {
-                  label: "Wrist 2",
+                  label: "Wrist 2 (Pitch)", // UI input range: -360 to 360 deg
                   joint: "wrist2",
-                  min: -120,
-                  max: 120,
+                  min: -360,
+                  max: 360,
                   value: currentPoint.pitch,
                 },
                 {
-                  label: "Wrist 3",
+                  label: "Wrist 3 (Yaw)", // UI input range: -360 to 360 deg
                   joint: "wrist3",
                   min: -360,
                   max: 360,
@@ -255,7 +279,7 @@ const CreateTrajectory = () => {
                         type="range"
                         min={min}
                         max={max}
-                        step="0.01"
+                        step="0.1" // Adjusted step for larger range (e.g., 0.1 or 1)
                         value={value}
                         onChange={(e) =>
                           handlePositionChange(
@@ -271,7 +295,7 @@ const CreateTrajectory = () => {
                         type="number"
                         min={min}
                         max={max}
-                        step="0.01"
+                        step="0.1" // Adjusted step
                         value={value}
                         onChange={(e) =>
                           handlePositionChange(
@@ -309,7 +333,7 @@ const CreateTrajectory = () => {
 
         <div className="bg-white rounded-lg shadow-md p-4 sm:p-6 border border-gray-200">
           <h3 className="text-base sm:text-lg font-semibold text-gray-700 mb-3 sm:mb-4">
-            Trajectory Points
+            Trajectory Points (Saved Values)
           </h3>
 
           {points.length === 0 ? (
@@ -324,7 +348,13 @@ const CreateTrajectory = () => {
                   className="p-2 bg-gray-50 border border-gray-200 rounded text-xs sm:text-base"
                 >
                   <span className="font-medium">Point {index + 1}:</span>{" "}
-                  {`b=${point.x}, s=${point.y}, e=${point.z}, w1=${point.roll}, w2=${point.pitch}, w3=${point.yaw}`}
+                  {`x=${point.x.toFixed(3)}m, y=${point.y.toFixed(
+                    3
+                  )}m, z=${point.z.toFixed(3)}m, roll=${point.roll.toFixed(
+                    3
+                  )}rad, pitch=${point.pitch.toFixed(
+                    3
+                  )}rad, yaw=${point.yaw.toFixed(3)}rad`}
                 </div>
               ))}
             </div>
@@ -356,7 +386,8 @@ const CreateTrajectory = () => {
         </h3>
         <div className="h-56 sm:h-[500px] md:h-[650px] bg-gray-100 flex items-center justify-center rounded-lg overflow-hidden">
           <div className="w-full h-full">
-            <Trajectory3DViewer points={points} />
+            {/* Ensure Trajectory3DViewer expects points in meters and radians (-PI to PI for angles) */}
+            <Trajectory3DViewer points={points} pointSize={0.8} />
           </div>
         </div>
       </div>

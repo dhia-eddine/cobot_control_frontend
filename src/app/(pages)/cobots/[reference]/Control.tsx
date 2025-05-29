@@ -615,6 +615,7 @@ const Control = ({
                       ?.configuration || []
                   : []
               }
+              pointSize={0.6}
             />
           </div>
           <div className="flex flex-col items-center">
@@ -717,15 +718,6 @@ const Control = ({
           </div>
           <div className="p-6 space-y-3">
             <div className="grid grid-cols-1 gap-4">
-              {/* Produced Pieces */}
-              <div className="bg-gray-50 p-3 rounded-lg">
-                <div className="text-xs text-gray-500 mb-1">
-                  Produced Pieces
-                </div>
-                <div className="text-xl font-semibold text-teal-600">
-                  {safeNumber(producedPieces)}
-                </div>
-              </div>
               {/* Trajectory Times */}
               <div className="bg-gray-50 p-3 rounded-lg">
                 <div className="text-xs text-gray-500 mb-1">

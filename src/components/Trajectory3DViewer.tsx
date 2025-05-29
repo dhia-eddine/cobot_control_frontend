@@ -16,12 +16,14 @@ interface Trajectory3DViewerProps {
   points: TrajectoryPoint[];
   className?: string;
   style?: React.CSSProperties;
+  pointSize?: number; // New prop for customizing point size
 }
 
 const Trajectory3DViewer: React.FC<Trajectory3DViewerProps> = ({
   points,
   className,
   style,
+  pointSize = 3, // Default size is now 6 (was 2.5)
 }) => {
   const mountRef = useRef<HTMLDivElement>(null);
   const rendererRef = useRef<THREE.WebGLRenderer | null>(null);
@@ -72,9 +74,6 @@ const Trajectory3DViewer: React.FC<Trajectory3DViewerProps> = ({
     const light = new THREE.AmbientLight(0xffffff, 0.8);
     scene.add(light);
 
-    // Axes Helper
-    // scene.add(new THREE.AxesHelper(40));
-
     // Resize handler
     const handleResize = () => {
       if (!mount) return;
@@ -100,7 +99,7 @@ const Trajectory3DViewer: React.FC<Trajectory3DViewerProps> = ({
     };
   }, []);
 
-  // Draw or update trajectory objects when points change
+  // Draw or update trajectory objects when points or pointSize change
   useEffect(() => {
     const scene = sceneRef.current;
     if (!scene) return;
@@ -122,13 +121,17 @@ const Trajectory3DViewer: React.FC<Trajectory3DViewerProps> = ({
     if (!points || points.length === 0) return;
 
     const groundY = -40;
-    const minY = Math.min(...points.map((p) => p.y));
-    const yOffset = minY < groundY + 2.5 ? groundY + 2.5 - minY : 0;
+    const scale = 50;
+
+    // Find minY after scaling
+    const minY = Math.min(...points.map((p) => p.y * scale));
+    // Offset so the lowest point is at least pointSize above the ground (floor)
+    const yOffset = minY < groundY + pointSize ? groundY + pointSize - minY : 0;
 
     // Draw Points (spheres)
     points.forEach((point, idx) => {
       const color = idx === 0 ? 0xf87171 : 0x14b8a6; // red=start, teal=others
-      const geometry = new THREE.SphereGeometry(2.5, 16, 16);
+      const geometry = new THREE.SphereGeometry(pointSize, 16, 16);
       const material = new THREE.MeshStandardMaterial({
         color,
         emissive: color,
@@ -137,24 +140,14 @@ const Trajectory3DViewer: React.FC<Trajectory3DViewerProps> = ({
         roughness: 0.6,
       });
       const sphere = new THREE.Mesh(geometry, material);
-      sphere.position.set(point.x, point.y + yOffset, point.z);
+      sphere.position.set(
+        point.x * scale,
+        point.y * scale + yOffset,
+        point.z * scale
+      );
       scene.add(sphere);
       objectsRef.current.push(sphere);
     });
-
-    // Draw line/path
-    /* if (points.length > 1) {
-      const path = new THREE.BufferGeometry().setFromPoints(
-        points.map((p) => new THREE.Vector3(p.x, p.y + yOffset, p.z))
-      );
-      const material = new THREE.LineBasicMaterial({
-        color: 0x7c3aed,
-        linewidth: 3,
-      });
-      const line = new THREE.Line(path, material);
-      scene.add(line);
-      objectsRef.current.push(line);
-    } */
 
     // Fit camera to trajectory
     const camera = cameraRef.current;
@@ -162,7 +155,9 @@ const Trajectory3DViewer: React.FC<Trajectory3DViewerProps> = ({
     if (camera) {
       const box = new THREE.Box3();
       points.forEach((p) =>
-        box.expandByPoint(new THREE.Vector3(p.x, p.y + yOffset, p.z))
+        box.expandByPoint(
+          new THREE.Vector3(p.x * scale, p.y * scale + yOffset, p.z * scale)
+        )
       );
       const size = box.getSize(new THREE.Vector3());
       const center = box.getCenter(new THREE.Vector3());
@@ -176,7 +171,7 @@ const Trajectory3DViewer: React.FC<Trajectory3DViewerProps> = ({
       controls?.target.copy(center);
       controls?.update();
     }
-  }, [JSON.stringify(points)]);
+  }, [JSON.stringify(points), pointSize]);
 
   // Animation Loop
   useEffect(() => {
