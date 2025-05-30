@@ -6,6 +6,7 @@ import Header from "@/components/header";
 import HeaderMobile from "@/components/header-mobile";
 import MarginWidthWrapper from "@/components/margin-width-wrapper";
 import PageWrapper from "@/components/page-wrapper";
+import Footer from "@/components/footer";
 
 const geistSans = Geist({
   variable: "--font-geist-sans",
@@ -39,6 +40,7 @@ export default function RootLayout({
               <Header />
               <HeaderMobile />
               <PageWrapper>{children}</PageWrapper>
+              <Footer />
             </MarginWidthWrapper>
           </main>
         </div>

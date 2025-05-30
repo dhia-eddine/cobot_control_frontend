@@ -6,6 +6,7 @@ import HeaderMobile from "@/components/header-mobile";
 import MarginWidthWrapper from "@/components/margin-width-wrapper";
 import PageWrapper from "@/components/page-wrapper";
 import SideNav from "@/components/side-nav";
+import Footer from "@/components/footer";
 
 const inter = Inter({ subsets: ["latin"] });
 
@@ -29,6 +30,7 @@ export default function CobotLayout({
               <Header />
               <HeaderMobile />
               <PageWrapper>{children}</PageWrapper>
+              <Footer />
             </MarginWidthWrapper>
           </main>
         </div>

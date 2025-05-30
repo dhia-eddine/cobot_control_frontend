@@ -1,9 +1,10 @@
 import type { Metadata } from "next";
-import SideNav from "@/components/side-nav"; // Ensure the path is correct
-import Header from "@/components/header"; // Ensure the path is correct
-import HeaderMobile from "@/components/header-mobile"; // Ensure the path is correct
-import MarginWidthWrapper from "@/components/margin-width-wrapper"; // Ensure the path is correct
-import PageWrapper from "@/components/page-wrapper"; // Ensure the path is correct
+import SideNav from "@/components/side-nav";
+import Header from "@/components/header";
+import HeaderMobile from "@/components/header-mobile";
+import MarginWidthWrapper from "@/components/margin-width-wrapper";
+import PageWrapper from "@/components/page-wrapper";
+import Footer from "@/components/footer";
 
 export const metadata: Metadata = {
   title: "Users Management",
@@ -25,6 +26,7 @@ export default function UsersManagementLayout({
               <Header />
               <HeaderMobile />
               <PageWrapper>{children}</PageWrapper>
+              <Footer />
             </MarginWidthWrapper>
           </main>
         </div>

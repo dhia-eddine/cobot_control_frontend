@@ -30,5 +30,5 @@ export const BASE_SIDENAV_ITEMS: SideNavItem[] = [
 export const USERS_NAV_ITEM: SideNavItem = {
   title: "Users",
   path: "/userManagement",
-  icon: <Icon icon="lucide:user" width="24" height="24" />,
+  icon: <Icon icon="lucide:users" width="24" height="24" />,
 };
