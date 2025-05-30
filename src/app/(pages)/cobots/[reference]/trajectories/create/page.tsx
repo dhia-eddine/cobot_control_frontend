@@ -150,33 +150,6 @@ const CreateTrajectory = () => {
     }
   };
 
-  const executeTrajectory = async () => {
-    if (points.length < 1) {
-      setError("At least one saved point is required");
-      return;
-    }
-    try {
-      setLoading(true);
-      await axios.post(
-        `${API_CONFIG.API_URL}/cobots/${cobotReference}/trajectories/execute`,
-        {
-          configuration: points, // Send converted points
-        },
-        {
-          headers: {
-            Authorization: `Bearer ${localStorage.getItem("access_token")}`,
-          },
-        }
-      );
-      setError(null);
-    } catch (err) {
-      setError("Failed to execute trajectory. Please try again.");
-      console.error("Error executing trajectory:", err);
-    } finally {
-      setLoading(false);
-    }
-  };
-
   return (
     <main className="container mx-auto px-2 sm:px-4 py-4 sm:py-8 max-w-full sm:max-w-6xl">
       <div className="flex flex-col sm:flex-row justify-between items-center mb-6 sm:mb-8 gap-2 sm:gap-0">
@@ -367,14 +340,6 @@ const CreateTrajectory = () => {
               className="bg-teal-500 hover:bg-teal-600 text-white px-4 py-2 rounded-lg transition-colors disabled:bg-gray-400 text-sm sm:text-base"
             >
               {loading ? "Saving..." : "Save Trajectory"}
-            </button>
-
-            <button
-              onClick={executeTrajectory}
-              disabled={loading || points.length === 0}
-              className="bg-blue-500 hover:bg-blue-600 text-white px-4 py-2 rounded-lg transition-colors disabled:bg-gray-400 text-sm sm:text-base"
-            >
-              Execute Trajectory
             </button>
           </div>
         </div>
