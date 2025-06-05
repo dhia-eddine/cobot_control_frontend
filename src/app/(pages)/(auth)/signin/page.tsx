@@ -5,7 +5,7 @@ import Image from "next/image";
 import Link from "next/link";
 import { Eye, EyeOff, Mail, Lock, LogIn } from "lucide-react";
 import "../../../globals.css";
-import logo from "@/lib/images/logo.jpg";
+import logo from "@/lib/images/enova_logo.png";
 import { API_CONFIG } from "@/configs";
 
 const LoginPage = () => {
