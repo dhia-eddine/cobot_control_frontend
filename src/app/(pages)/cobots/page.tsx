@@ -239,27 +239,6 @@ const CobotList: NextPage = () => {
                               Edit IP Address
                             </button>
 
-                            <button
-                              onClick={() =>
-                                navigateToSpecificPage(cobot.reference, "kpi")
-                              }
-                              className="flex items-center w-full text-left px-4 py-2 text-sm text-gray-700 hover:bg-gray-100"
-                            >
-                              <Activity size={16} className="mr-2" />
-                              KPI Monitoring
-                            </button>
-                            <button
-                              onClick={() =>
-                                navigateToSpecificPage(
-                                  cobot.reference,
-                                  "trajectories"
-                                )
-                              }
-                              className="flex items-center w-full text-left px-4 py-2 text-sm text-gray-700 hover:bg-gray-100"
-                            >
-                              <List size={16} className="mr-2" />
-                              Trajectories
-                            </button>
                             <div className="border-t border-gray-100 my-1"></div>
                             <button
                               onClick={() =>
