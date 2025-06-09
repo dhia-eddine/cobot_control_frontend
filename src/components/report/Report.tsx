@@ -16,7 +16,7 @@ import {
   Line,
 } from "recharts";
 
-// Props for the Report component
+// Props for the Report componen
 interface ReportProps {
   open: boolean;
   onClose: () => void;
