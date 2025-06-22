@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { io, Socket } from "socket.io-client";
 
 // IMPORTANT: Change this to your socket server address, not the robot's IP
-const SOCKET_URL = "http://192.168.8.191:5000"; // Change to your Socket.IO server IP
+const SOCKET_URL = "http://192.168.1.11:5000"; // Change to your Socket.IO server IP
 
 type RobotState = {
   timestamp: number;

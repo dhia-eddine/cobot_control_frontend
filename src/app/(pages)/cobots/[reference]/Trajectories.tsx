@@ -115,14 +115,6 @@ const Trajectories = ({
                         <div className="flex justify-end space-x-2">
                           <button
                             onClick={() =>
-                              handleSelectTask(trajectory.id, trajectory.name)
-                            }
-                            className="text-blue-600 hover:text-blue-900 bg-blue-50 hover:bg-blue-100 px-2 py-1 rounded"
-                          >
-                            Execute
-                          </button>
-                          <button
-                            onClick={() =>
                               handleDeleteTrajectory(trajectory.id)
                             }
                             className="text-red-600 hover:text-red-900 bg-red-50 hover:bg-red-100 px-2 py-1 rounded flex items-center"
