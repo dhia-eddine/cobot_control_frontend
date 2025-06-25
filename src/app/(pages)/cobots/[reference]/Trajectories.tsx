@@ -2,6 +2,7 @@
 import Link from "next/link";
 import axios from "axios";
 import { Plus, Trash2, List } from "lucide-react";
+import { useState } from "react";
 import { API_CONFIG } from "@/configs";
 
 interface TrajectoryPoint {
@@ -34,21 +35,29 @@ const Trajectories = ({
   handleSelectTask,
   onDeleteTrajectory,
 }: TrajectoriesProps) => {
+  const [deletingId, setDeletingId] = useState<number | null>(null);
+  const [showConfirm, setShowConfirm] = useState<number | null>(null);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
+
   const handleDeleteTrajectory = async (id: number) => {
-    if (window.confirm("Are you sure you want to delete this trajectory?")) {
-      try {
-        await axios.delete(
-          `${API_CONFIG.API_URL}/cobots/${cobotReference}/trajectories/${id}`,
-          {
-            headers: {
-              Authorization: `Bearer ${localStorage.getItem("access_token")}`,
-            },
-          }
-        );
-        onDeleteTrajectory(id);
-      } catch (err) {
-        console.error("Error deleting trajectory:", err);
-      }
+    setDeletingId(id);
+    setDeleteError(null);
+    try {
+      await axios.delete(
+        `${API_CONFIG.API_URL}/cobots/${cobotReference}/trajectories/${id}`,
+        {
+          headers: {
+            Authorization: `Bearer ${localStorage.getItem("access_token")}`,
+          },
+        }
+      );
+      setShowConfirm(null);
+      onDeleteTrajectory(id);
+    } catch (err) {
+      setDeleteError("Failed to delete trajectory. Please try again.");
+      console.error("Error deleting trajectory:", err);
+    } finally {
+      setDeletingId(null);
     }
   };
 
@@ -79,7 +88,6 @@ const Trajectories = ({
                     >
                       Name
                     </th>
-
                     <th
                       scope="col"
                       className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider"
@@ -113,16 +121,49 @@ const Trajectories = ({
                       </td>
                       <td className="px-6 py-4 whitespace-nowrap text-right text-sm font-medium">
                         <div className="flex justify-end space-x-2">
-                          <button
-                            onClick={() =>
-                              handleDeleteTrajectory(trajectory.id)
-                            }
-                            className="text-red-600 hover:text-red-900 bg-red-50 hover:bg-red-100 px-2 py-1 rounded flex items-center"
-                          >
-                            <Trash2 size={14} className="mr-1" />
-                            Delete
-                          </button>
+                          {showConfirm === trajectory.id ? (
+                            <div className="flex items-center space-x-2">
+                              <span className="text-sm text-gray-700">
+                                Confirm?
+                              </span>
+                              <button
+                                onClick={() =>
+                                  handleDeleteTrajectory(trajectory.id)
+                                }
+                                disabled={deletingId === trajectory.id}
+                                className={`px-2 py-1 rounded text-white bg-red-600 hover:bg-red-700 transition-colors text-xs font-semibold ${
+                                  deletingId === trajectory.id
+                                    ? "opacity-50 cursor-not-allowed"
+                                    : ""
+                                }`}
+                              >
+                                {deletingId === trajectory.id
+                                  ? "Deleting..."
+                                  : "Yes, Delete"}
+                              </button>
+                              <button
+                                onClick={() => setShowConfirm(null)}
+                                disabled={deletingId === trajectory.id}
+                                className="px-2 py-1 rounded text-gray-600 bg-gray-200 hover:bg-gray-300 transition-colors text-xs font-semibold"
+                              >
+                                Cancel
+                              </button>
+                            </div>
+                          ) : (
+                            <button
+                              onClick={() => setShowConfirm(trajectory.id)}
+                              className="text-red-600 hover:text-red-900 bg-red-50 hover:bg-red-100 px-2 py-1 rounded flex items-center text-xs"
+                            >
+                              <Trash2 size={14} className="mr-1" />
+                              Delete
+                            </button>
+                          )}
                         </div>
+                        {deleteError && deletingId === trajectory.id && (
+                          <div className="mt-2 text-xs text-red-500">
+                            {deleteError}
+                          </div>
+                        )}
                       </td>
                     </tr>
                   ))}

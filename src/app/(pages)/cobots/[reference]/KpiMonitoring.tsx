@@ -720,12 +720,6 @@ const KpiDashboard = ({
                     </LineChart>
                   </ResponsiveContainer>
                 </div>
-                <div className="text-center mt-2">
-                  <div className="text-sm font-medium">
-                    Total Capacity: 20L | Used: {totalGlueUsed.toFixed(2)}L |
-                    Remaining: {Math.max(0, remainingGlue).toFixed(2)}L
-                  </div>
-                </div>
               </div>
 
               {/* Glue Usage by Day Chart */}

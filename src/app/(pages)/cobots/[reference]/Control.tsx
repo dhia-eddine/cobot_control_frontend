@@ -180,7 +180,7 @@ const Control = ({
         setLiveDuration(null);
 
         // Save KPI to backend
-        axios
+        /*axios
           .post(
             `${API_CONFIG.API_URL}/cobots/${cobotReference}/kpis`,
             {
@@ -196,7 +196,7 @@ const Control = ({
           )
           .catch((err) => {
             console.error("Failed to save KPI:", err);
-          });
+          });*/
       };
       socket.on("trajectory_start", onTrajectoryStart);
       socket.on("trajectory_end", onTrajectoryEnd);
@@ -213,7 +213,7 @@ const Control = ({
           setLiveDuration(null);
 
           // Save KPI to backend
-          axios
+          /*axios
             .post(
               `${API_CONFIG.API_URL}/cobots/${cobotReference}/kpis`,
               {
@@ -231,7 +231,7 @@ const Control = ({
             )
             .catch((err) => {
               console.error("Failed to save KPI (stop):", err);
-            });
+            });*/
         }
       );
 
@@ -329,7 +329,7 @@ const Control = ({
         setLiveDuration(null);
 
         // Save KPI on stop
-        axios
+        /*axios
           .post(
             `${API_CONFIG.API_URL}/cobots/${cobotReference}/kpis`,
             {
@@ -345,7 +345,7 @@ const Control = ({
           )
           .catch((err) => {
             console.error("Failed to save KPI (stop):", err);
-          });
+          });*/
       }
 
       if (isGeneratingKpis) {
