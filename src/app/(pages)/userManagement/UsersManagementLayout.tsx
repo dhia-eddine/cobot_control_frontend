@@ -17,20 +17,16 @@ export default function UsersManagementLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="en">
-      <body>
-        <div className="flex">
-          <SideNav />
-          <main className="flex-1">
-            <MarginWidthWrapper>
-              <Header />
-              <HeaderMobile />
-              <PageWrapper>{children}</PageWrapper>
-              <Footer />
-            </MarginWidthWrapper>
-          </main>
-        </div>
-      </body>
-    </html>
+    <div className="flex">
+      <SideNav />
+      <main className="flex-1">
+        <MarginWidthWrapper>
+          <Header />
+          <HeaderMobile />
+          <PageWrapper>{children}</PageWrapper>
+          <Footer />
+        </MarginWidthWrapper>
+      </main>
+    </div>
   );
 }

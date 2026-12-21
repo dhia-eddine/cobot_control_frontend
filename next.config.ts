@@ -1,9 +1,14 @@
 import type { NextConfig } from "next";
+import path from "path";
+
+const projectRoot = path.join(__dirname);
 
 const nextConfig: NextConfig = {
-  experimental: {
-    allowedDevOrigins: ["*"], // allow any origin during development
+  allowedDevOrigins: ["*"], // allow any origin during development
+  turbopack: {
+    root: projectRoot,
   },
+  outputFileTracingRoot: projectRoot,
   async redirects() {
     return [
       {

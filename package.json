@@ -13,7 +13,7 @@
     "@heroicons/react": "^2.2.0",
     "@iconify/react": "^5.2.0",
     "@types/recharts": "^1.8.29",
-    "axios": "^1.7.9",
+    "axios": "^1.22.0",
     "chart.js": "^4.4.8",
     "contentlayer": "^0.0.0",
     "daisyui": "^4.12.23",
@@ -21,12 +21,12 @@
     "framer-motion": "^12.4.11",
     "highlight.js": "^11.11.1",
     "html2canvas": "^1.4.1",
-    "jspdf": "^3.0.1",
+    "jspdf": "^4.2.1",
     "jspdf-autotable": "^5.0.2",
     "jwt-decode": "^4.0.0",
     "lucide-react": "^0.479.0",
     "markdown-it": "^14.1.0",
-    "next": "^15.2.4",
+    "next": "^15.5.31",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
     "recharts": "^2.15.2",
@@ -45,8 +45,14 @@
     "@types/three": "^0.175.0",
     "eslint": "^9",
     "eslint-config-next": "15.1.7",
-    "postcss": "^8",
+    "postcss": "^8.5.35",
     "tailwindcss": "^3.4.1",
     "typescript": "^5"
+  },
+  "overrides": {
+    "next": {
+      "postcss": "8.5.35"
+    },
+    "brace-expansion@1": "1.1.22"
   }
 }

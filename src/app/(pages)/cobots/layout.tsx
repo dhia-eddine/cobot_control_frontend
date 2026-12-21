@@ -21,20 +21,18 @@ export default function CobotLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="en">
-      <body className={`bg-white ${inter.className}`}>
-        <div className="flex">
-          <SideNav />
-          <main className="flex-1">
-            <MarginWidthWrapper>
-              <Header />
-              <HeaderMobile />
-              <PageWrapper>{children}</PageWrapper>
-              <Footer />
-            </MarginWidthWrapper>
-          </main>
-        </div>
-      </body>
-    </html>
+    <div className={`bg-white ${inter.className}`}>
+      <div className="flex">
+        <SideNav />
+        <main className="flex-1">
+          <MarginWidthWrapper>
+            <Header />
+            <HeaderMobile />
+            <PageWrapper>{children}</PageWrapper>
+            <Footer />
+          </MarginWidthWrapper>
+        </main>
+      </div>
+    </div>
   );
 }

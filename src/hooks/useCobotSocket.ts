@@ -1,8 +1,10 @@
 import { useEffect, useRef, useState } from "react";
 import { io, Socket } from "socket.io-client";
 
-// IMPORTANT: Change this to your socket server address, not the robot's IP
-const SOCKET_URL = "http://192.168.1.11:5000"; // Change to your Socket.IO server IP
+// Address of the Python robot bridge (rtde_test.py), not the robot's IP.
+// Set NEXT_PUBLIC_SOCKET_URL in .env.local to change it.
+const SOCKET_URL =
+  process.env.NEXT_PUBLIC_SOCKET_URL || "http://localhost:5000";
 
 type RobotState = {
   timestamp: number;
