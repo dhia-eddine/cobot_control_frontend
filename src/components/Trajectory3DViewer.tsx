@@ -1,7 +1,9 @@
 "use client";
-import React, { useRef, useEffect } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import * as THREE from "three";
 import { OrbitControls } from "three-stdlib";
+import { createUR10eModel, DEFAULT_JOINTS, RobotModel } from "./robot/ur10eModel";
+import type { RobotPose } from "@/hooks/useCobotSocket";
 
 interface TrajectoryPoint {
   x: number;
@@ -13,199 +15,306 @@ interface TrajectoryPoint {
 }
 
 interface Trajectory3DViewerProps {
+  /** Waypoints in the UR base frame (meters), as stored in the backend. */
   points: TrajectoryPoint[];
+  /** Live joint stream from the robot bridge; when absent or stale the robot shows its idle pose. */
+  livePoseRef?: React.RefObject<RobotPose | null>;
   className?: string;
   style?: React.CSSProperties;
-  pointSize?: number; // New prop for customizing point size
+  /** Kept for backwards compatibility; waypoint size is now in real units. */
+  pointSize?: number;
 }
+
+/** Dev-only debug handle: window.__COBOT_TWIN */
+type TwinWindow = Window & { __COBOT_TWIN?: { model: RobotModel; camera: THREE.PerspectiveCamera } };
+
+const LIVE_TIMEOUT_MS = 1500; // pose older than this => "offline"
+const TRAIL_MAX = 800; // TCP trail samples
+const TRAIL_MIN_STEP = 0.002; // m between trail samples
+const SMOOTHING = 14; // higher = snappier joint following
 
 const Trajectory3DViewer: React.FC<Trajectory3DViewerProps> = ({
   points,
+  livePoseRef,
   className,
   style,
-  pointSize = 3, // Default size is now 6 (was 2.5)
 }) => {
   const mountRef = useRef<HTMLDivElement>(null);
-  const rendererRef = useRef<THREE.WebGLRenderer | null>(null);
-  const sceneRef = useRef<THREE.Scene | null>(null);
-  const cameraRef = useRef<THREE.PerspectiveCamera | null>(null);
-  const controlsRef = useRef<OrbitControls | null>(null);
-  const objectsRef = useRef<THREE.Object3D[]>([]);
-  const gridRef = useRef<THREE.GridHelper | null>(null);
+  const modelRef = useRef<RobotModel | null>(null);
+  const pathGroupRef = useRef<THREE.Group | null>(null);
+  const trailRef = useRef<{ line: THREE.Line; positions: Float32Array; count: number } | null>(null);
+  const [live, setLive] = useState(false);
 
+  // --- Scene setup (once) ---
   useEffect(() => {
     const mount = mountRef.current;
     if (!mount) return;
 
-    // Scene
     const scene = new THREE.Scene();
-    scene.background = new THREE.Color(0xf7fafc);
-    sceneRef.current = scene;
+    scene.background = new THREE.Color(0xf4f6f9);
+    scene.fog = new THREE.Fog(0xf4f6f9, 6, 14);
 
-    // Camera
-    const width = mount.clientWidth;
-    const height = mount.clientHeight;
-    const camera = new THREE.PerspectiveCamera(60, width / height, 1, 5000);
-    cameraRef.current = camera;
+    const camera = new THREE.PerspectiveCamera(40, 1, 0.01, 50);
+    camera.position.set(1.65, 0.95, 1.0);
 
-    // Renderer
-    const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
-    renderer.setClearColor(0x000000, 0);
-    renderer.setSize(width, height);
-    rendererRef.current = renderer;
+    const renderer = new THREE.WebGLRenderer({ antialias: true });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.outputColorSpace = THREE.SRGBColorSpace;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.05;
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     mount.appendChild(renderer.domElement);
 
-    // Controls
     const controls = new OrbitControls(camera, renderer.domElement);
     controls.enableDamping = true;
-    controls.dampingFactor = 0.1;
-    controls.target.set(0, 0, 0);
-    controlsRef.current = controls;
+    controls.dampingFactor = 0.08;
+    controls.target.set(-0.1, 0.42, 0.28);
+    controls.minDistance = 0.4;
+    controls.maxDistance = 6;
+    controls.maxPolarAngle = Math.PI / 2 - 0.02; // stay above the floor
+    controls.update();
 
-    // Grid
-    const grid = new THREE.GridHelper(2000, 200, 0xe4e4e7, 0xe4e4e7);
-    (grid.material as THREE.Material).transparent = true;
-    (grid.material as THREE.Material).opacity = 0.33;
-    grid.position.y = -40;
-    scene.add(grid);
-    gridRef.current = grid;
+    // Lighting: soft sky fill + one shadow-casting key light
+    scene.add(new THREE.HemisphereLight(0xffffff, 0xb8c2cc, 1.1));
+    const key = new THREE.DirectionalLight(0xffffff, 2.2);
+    key.position.set(1.8, 3.2, 2.2);
+    key.castShadow = true;
+    key.shadow.mapSize.set(2048, 2048);
+    key.shadow.camera.left = -1.6;
+    key.shadow.camera.right = 1.6;
+    key.shadow.camera.top = 1.6;
+    key.shadow.camera.bottom = -1.6;
+    key.shadow.bias = -0.0004;
+    key.shadow.normalBias = 0.02; // prevents shadow acne on flat caps
+    scene.add(key);
+    const rim = new THREE.DirectionalLight(0xdbe8ff, 0.6);
+    rim.position.set(-2, 1.5, -2);
+    scene.add(rim);
 
-    // Lighting
-    const light = new THREE.AmbientLight(0xffffff, 0.8);
-    scene.add(light);
+    // Floor: shadow catcher + 10 cm grid (1 m major lines)
+    const floorGeo = new THREE.PlaneGeometry(12, 12);
+    const floorMat = new THREE.ShadowMaterial({ opacity: 0.18 });
+    const floor = new THREE.Mesh(floorGeo, floorMat);
+    floor.rotation.x = -Math.PI / 2;
+    floor.receiveShadow = true;
+    scene.add(floor);
+    const gridMinor = new THREE.GridHelper(6, 60, 0xdfe3e8, 0xe7eaee);
+    gridMinor.position.y = 0.0005;
+    const gridMajor = new THREE.GridHelper(6, 6, 0xc5ccd4, 0xc5ccd4);
+    gridMajor.position.y = 0.001;
+    scene.add(gridMinor, gridMajor);
 
-    // Resize handler
-    const handleResize = () => {
-      if (!mount) return;
-      const w = mount.clientWidth;
-      const h = mount.clientHeight;
+    // Robot
+    const model = createUR10eModel();
+    scene.add(model.root);
+    modelRef.current = model;
+
+    // Trajectory + TCP trail live in the robot base frame (meters, Z up)
+    const pathGroup = new THREE.Group();
+    model.baseFrame.add(pathGroup);
+    pathGroupRef.current = pathGroup;
+
+    const trailPositions = new Float32Array(TRAIL_MAX * 3);
+    const trailGeo = new THREE.BufferGeometry();
+    trailGeo.setAttribute("position", new THREE.BufferAttribute(trailPositions, 3));
+    trailGeo.setDrawRange(0, 0);
+    const trailMat = new THREE.LineBasicMaterial({ color: 0xf97316 });
+    const trailLine = new THREE.Line(trailGeo, trailMat);
+    trailLine.frustumCulled = false;
+    scene.add(trailLine); // world space
+    trailRef.current = { line: trailLine, positions: trailPositions, count: 0 };
+
+    // Size to container (works for tabs / flex layouts, not only window resize)
+    const resize = () => {
+      const w = mount.clientWidth || 1;
+      const h = mount.clientHeight || 1;
       camera.aspect = w / h;
       camera.updateProjectionMatrix();
-      renderer.setSize(w, h);
+      renderer.setSize(w, h, false);
+      renderer.domElement.style.width = "100%";
+      renderer.domElement.style.height = "100%";
     };
-    window.addEventListener("resize", handleResize);
+    const observer = new ResizeObserver(resize);
+    observer.observe(mount);
+    resize();
 
-    // Cleanup
-    return () => {
-      window.removeEventListener("resize", handleResize);
-      controls.dispose();
-      renderer.dispose();
-      if (gridRef.current) {
-        scene.remove(gridRef.current);
-        (gridRef.current.geometry as THREE.BufferGeometry).dispose();
-      }
-      scene.clear();
-      mount.removeChild(renderer.domElement);
-    };
-  }, []);
-
-  // Draw or update trajectory objects when points or pointSize change
-  useEffect(() => {
-    const scene = sceneRef.current;
-    if (!scene) return;
-
-    // Remove old objects
-    objectsRef.current.forEach((obj) => {
-      if (obj instanceof THREE.Mesh) {
-        (obj.geometry as THREE.BufferGeometry).dispose();
-        if (Array.isArray(obj.material)) {
-          obj.material.forEach((m) => m.dispose());
-        } else {
-          obj.material.dispose();
-        }
-      }
-      scene.remove(obj);
-    });
-    objectsRef.current = [];
-
-    if (!points || points.length === 0) return;
-
-    const groundY = -40;
-    const scale = 50;
-
-    // Find minY after scaling
-    const minY = Math.min(...points.map((p) => p.y * scale));
-    // Offset so the lowest point is at least pointSize above the ground (floor)
-    const yOffset = minY < groundY + pointSize ? groundY + pointSize - minY : 0;
-
-    // Draw Points (spheres)
-    points.forEach((point, idx) => {
-      const color = idx === 0 ? 0xf87171 : 0x14b8a6; // red=start, teal=others
-      const geometry = new THREE.SphereGeometry(pointSize, 16, 16);
-      const material = new THREE.MeshStandardMaterial({
-        color,
-        emissive: color,
-        emissiveIntensity: 0.08,
-        metalness: 0.1,
-        roughness: 0.6,
-      });
-      const sphere = new THREE.Mesh(geometry, material);
-      sphere.position.set(
-        point.x * scale,
-        point.y * scale + yOffset,
-        point.z * scale
-      );
-      scene.add(sphere);
-      objectsRef.current.push(sphere);
-    });
-
-    // Fit camera to trajectory
-    const camera = cameraRef.current;
-    const controls = controlsRef.current;
-    if (camera) {
-      const box = new THREE.Box3();
-      points.forEach((p) =>
-        box.expandByPoint(
-          new THREE.Vector3(p.x * scale, p.y * scale + yOffset, p.z * scale)
-        )
-      );
-      const size = box.getSize(new THREE.Vector3());
-      const center = box.getCenter(new THREE.Vector3());
-      const maxDim = Math.max(size.x, size.y, size.z, 1);
-      camera.position.set(
-        center.x + maxDim * 1.7,
-        center.y + maxDim * 1.2,
-        center.z + maxDim * 1.7
-      );
-      camera.lookAt(center);
-      controls?.target.copy(center);
-      controls?.update();
+    if (process.env.NODE_ENV !== "production") {
+      (window as TwinWindow).__COBOT_TWIN = { model, camera };
     }
-  }, [JSON.stringify(points), pointSize]);
 
-  // Animation Loop
-  useEffect(() => {
-    let frameId: number;
-    const renderer = rendererRef.current;
-    const scene = sceneRef.current;
-    const camera = cameraRef.current;
-    const controls = controlsRef.current;
-    if (!renderer || !scene || !camera || !controls) return;
+    // Render loop: ease joints toward the latest live sample
+    const current = [...DEFAULT_JOINTS];
+    const clock = new THREE.Clock();
+    const tcpWorld = new THREE.Vector3();
+    const lastTrail = new THREE.Vector3(Infinity, Infinity, Infinity);
+    let wasLive = false;
+    let frameId = 0;
 
     const animate = () => {
+      frameId = requestAnimationFrame(animate);
+      const dt = Math.min(clock.getDelta(), 0.1);
+
+      const pose = livePoseRef?.current;
+      const isLive = !!pose && Date.now() - (pose.receivedAt ?? 0) < LIVE_TIMEOUT_MS && pose.q?.length === 6;
+      if (isLive !== wasLive) {
+        wasLive = isLive;
+        setLive(isLive);
+      }
+      const target = isLive ? pose!.q : current;
+      const k = 1 - Math.exp(-SMOOTHING * dt);
+      for (let i = 0; i < 6; i++) current[i] += (target[i] - current[i]) * k;
+      model.setJoints(current);
+
+      // Trail of where the tool actually went (only while live)
+      if (isLive && trailRef.current) {
+        model.tool.getWorldPosition(tcpWorld);
+        if (tcpWorld.distanceTo(lastTrail) > TRAIL_MIN_STEP) {
+          const t = trailRef.current;
+          if (t.count >= TRAIL_MAX) {
+            t.positions.copyWithin(0, 3); // drop oldest
+            t.count = TRAIL_MAX - 1;
+          }
+          t.positions.set([tcpWorld.x, tcpWorld.y, tcpWorld.z], t.count * 3);
+          t.count++;
+          t.line.geometry.setDrawRange(0, t.count);
+          (t.line.geometry.attributes.position as THREE.BufferAttribute).needsUpdate = true;
+          lastTrail.copy(tcpWorld);
+        }
+      }
+
       controls.update();
       renderer.render(scene, camera);
-      frameId = requestAnimationFrame(animate);
     };
     animate();
 
     return () => {
       cancelAnimationFrame(frameId);
+      observer.disconnect();
+      controls.dispose();
+      model.dispose();
+      floorGeo.dispose();
+      floorMat.dispose();
+      trailGeo.dispose();
+      trailMat.dispose();
+      [gridMinor, gridMajor].forEach((g) => {
+        g.geometry.dispose();
+        (g.material as THREE.Material).dispose();
+      });
+      disposeGroup(pathGroup);
+      renderer.dispose();
+      mount.removeChild(renderer.domElement);
+      modelRef.current = null;
+      pathGroupRef.current = null;
+      trailRef.current = null;
+      const w = window as TwinWindow;
+      if (w.__COBOT_TWIN?.model === model) delete w.__COBOT_TWIN;
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  // --- Trajectory: waypoints + path, redrawn when the selected task changes ---
+  const pointsKey = JSON.stringify(points ?? []);
+  useEffect(() => {
+    const group = pathGroupRef.current;
+    if (!group) return;
+    disposeGroup(group);
+
+    // New task: clear the old tool trail
+    if (trailRef.current) {
+      trailRef.current.count = 0;
+      trailRef.current.line.geometry.setDrawRange(0, 0);
+    }
+    if (!points?.length) return;
+
+    const vecs = points.map((p) => new THREE.Vector3(p.x, p.y, p.z));
+
+    const pathGeo = new THREE.BufferGeometry().setFromPoints(vecs);
+    const path = new THREE.Line(
+      pathGeo,
+      new THREE.LineDashedMaterial({ color: 0x0d9488, dashSize: 0.012, gapSize: 0.008 })
+    );
+    path.computeLineDistances();
+    group.add(path);
+
+    const sphereGeo = new THREE.SphereGeometry(0.008, 20, 14);
+    vecs.forEach((v, i) => {
+      const isStart = i === 0;
+      const isEnd = i === vecs.length - 1 && vecs.length > 1;
+      const color = isStart ? 0xef4444 : isEnd ? 0x22c55e : 0x14b8a6;
+      const m = new THREE.Mesh(
+        sphereGeo,
+        new THREE.MeshStandardMaterial({ color, roughness: 0.4, emissive: color, emissiveIntensity: 0.15 })
+      );
+      m.position.copy(v);
+      if (isStart || isEnd) m.scale.setScalar(1.4);
+      group.add(m);
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pointsKey]);
+
   return (
-    <div
-      ref={mountRef}
-      className={className}
-      style={{
-        width: "100%",
-        height: "100%",
-        minHeight: 300,
-        ...style,
-      }}
-    />
+    <div className={className} style={{ position: "relative", width: "100%", height: "100%", minHeight: 300, ...style }}>
+      <div ref={mountRef} style={{ position: "absolute", inset: 0 }} />
+      <div
+        style={{
+          position: "absolute",
+          top: 10,
+          left: 10,
+          display: "flex",
+          alignItems: "center",
+          gap: 6,
+          padding: "3px 10px",
+          borderRadius: 999,
+          fontSize: 12,
+          fontWeight: 600,
+          background: "rgba(255,255,255,0.85)",
+          border: "1px solid #e5e7eb",
+          color: live ? "#047857" : "#6b7280",
+          pointerEvents: "none",
+        }}
+      >
+        <span
+          style={{
+            width: 8,
+            height: 8,
+            borderRadius: 999,
+            background: live ? "#10b981" : "#9ca3af",
+          }}
+        />
+        {live ? "Live · UR10e" : "Offline · idle pose"}
+      </div>
+      <div
+        style={{
+          position: "absolute",
+          bottom: 8,
+          right: 10,
+          fontSize: 11,
+          color: "#6b7280",
+          pointerEvents: "none",
+          display: "flex",
+          gap: 10,
+        }}
+      >
+        <span><b style={{ color: "#ef4444" }}>●</b> start</span>
+        <span><b style={{ color: "#22c55e" }}>●</b> end</span>
+        <span><b style={{ color: "#f97316" }}>━</b> tool path</span>
+      </div>
+    </div>
   );
 };
+
+function disposeGroup(group: THREE.Group) {
+  const geos = new Set<THREE.BufferGeometry>();
+  const mats = new Set<THREE.Material>();
+  group.traverse((o) => {
+    const m = o as THREE.Mesh;
+    if (m.geometry) geos.add(m.geometry);
+    if (m.material) (Array.isArray(m.material) ? m.material : [m.material]).forEach((x) => mats.add(x));
+  });
+  geos.forEach((g) => g.dispose());
+  mats.forEach((m) => m.dispose());
+  group.clear();
+}
 
 export default Trajectory3DViewer;

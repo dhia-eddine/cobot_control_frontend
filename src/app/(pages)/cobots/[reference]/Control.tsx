@@ -108,6 +108,7 @@ const Control = ({
     powerOff,
     brakeRelease,
     socket,
+    livePoseRef,
   } = useCobotSocket({
     onState: (state) => {
       setRobotState(state);
@@ -607,7 +608,7 @@ const Control = ({
 
         {/* Trajectory3DViewer container */}
         <div className="p-4 flex flex-col bg-gray-50">
-          <div className="w-full h-64 sm:h-72 md:h-80 bg-white border-4 border-gray-200 flex items-center justify-center mx-auto mb-4 shadow-inner overflow-hidden rounded-2xl">
+          <div className="w-full h-80 sm:h-96 md:h-[28rem] bg-white border-4 border-gray-200 flex items-center justify-center mx-auto mb-4 shadow-inner overflow-hidden rounded-2xl">
             <Trajectory3DViewer
               points={
                 selectedTask
@@ -615,7 +616,7 @@ const Control = ({
                       ?.configuration || []
                   : []
               }
-              pointSize={0.6}
+              livePoseRef={livePoseRef}
             />
           </div>
           <div className="flex flex-col items-center">

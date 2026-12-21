@@ -6,6 +6,17 @@ import { io, Socket } from "socket.io-client";
 const SOCKET_URL =
   process.env.NEXT_PUBLIC_SOCKET_URL || "http://localhost:5000";
 
+/** Live sample from the bridge's "robot_pose" event (UR base frame, meters / radians). */
+export type RobotPose = {
+  q: number[]; // 6 joint angles
+  tcp: number[]; // x, y, z, rx, ry, rz
+  robot_mode: number;
+  safety_mode: number;
+  runtime_state: number;
+  t: number; // bridge timestamp (s)
+  receivedAt?: number; // browser time (ms), set on arrival
+};
+
 type RobotState = {
   timestamp: number;
   robot_mode: any;
@@ -30,6 +41,7 @@ export function useCobotSocket({
   onError?: (error: any) => void;
 }) {
   const socketRef = useRef<Socket | null>(null);
+  const livePoseRef = useRef<RobotPose | null>(null);
   const [socketStatus, setSocketStatus] = useState<string | null>(null);
   const [reconnectAttempts, setReconnectAttempts] = useState(0);
   const [isConnected, setIsConnected] = useState(false);
@@ -74,6 +86,15 @@ export function useCobotSocket({
 
     socket.on("robot_state", (data: RobotState) => {
       onState?.(data);
+    });
+
+    // ~20 Hz joint stream for the 3D digital twin. Stored in a ref (not state)
+    // so it never re-renders the page; the 3D viewer reads it every frame.
+    socket.on("robot_pose", (data: RobotPose) => {
+      livePoseRef.current = { ...data, receivedAt: Date.now() };
+    });
+    socket.on("disconnect", () => {
+      livePoseRef.current = null;
     });
 
     socket.on("robot_status", (data) => {
@@ -194,5 +215,6 @@ export function useCobotSocket({
     powerOff,
     brakeRelease,
     socket: socketRef.current,
+    livePoseRef,
   };
 }
