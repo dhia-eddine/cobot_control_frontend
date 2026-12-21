@@ -562,7 +562,7 @@ const Control = ({
               {selectedTask ? selectedTask : "Select Task"}
             </button>
             {showTaskDropdown && (
-              <div className="absolute right-0 mt-2 w-full md:w-64 bg-white border border-gray-200 rounded-md shadow-lg z-10">
+              <div className="absolute right-0 mt-2 w-full md:w-64 bg-white border border-gray-200 rounded-md shadow-lg z-30">
                 <div className="px-4 py-2 bg-gray-50 border-b border-gray-200">
                   <h4 className="font-semibold">Available Trajectories</h4>
                 </div>
