@@ -2,6 +2,7 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import * as THREE from "three";
 import { OrbitControls } from "three-stdlib";
+import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
 import { ArrowDownUp, ChevronLeft, CircleDashed, ChevronRight, Maximize2, Minimize2, Move, Plus, Trash2, Undo2 } from "lucide-react";
 import { createUR10eModel, DEFAULT_JOINTS, RobotModel } from "./robot/ur10eModel";
 import type { RobotPose } from "@/hooks/useCobotSocket";
@@ -228,9 +229,18 @@ const Trajectory3DViewer: React.FC<Trajectory3DViewerProps> = ({
     controls.maxPolarAngle = Math.PI / 2 - 0.02; // stay above the floor
     controls.update();
 
+    // Studio reflections: without an environment the metal parts have nothing to reflect and look black
+    const pmrem = new THREE.PMREMGenerator(renderer);
+    const room = new RoomEnvironment();
+    const envTarget = pmrem.fromScene(room, 0.04);
+    scene.environment = envTarget.texture;
+    scene.environmentIntensity = 0.7;
+    room.dispose();
+    pmrem.dispose();
+
     // Lighting: soft sky fill + one shadow-casting key light
-    scene.add(new THREE.HemisphereLight(0xffffff, 0xb8c2cc, 1.1));
-    const key = new THREE.DirectionalLight(0xffffff, 2.2);
+    scene.add(new THREE.HemisphereLight(0xffffff, 0xb8c2cc, 0.35));
+    const key = new THREE.DirectionalLight(0xffffff, 2);
     key.position.set(1.8, 3.2, 2.2);
     key.castShadow = true;
     key.shadow.mapSize.set(2048, 2048);
@@ -238,8 +248,10 @@ const Trajectory3DViewer: React.FC<Trajectory3DViewerProps> = ({
     key.shadow.camera.right = 1.6;
     key.shadow.camera.top = 1.6;
     key.shadow.camera.bottom = -1.6;
+    key.shadow.camera.near = 1; // tight depth range: bias is a fraction of it (default 500 m => 20 cm shadow gaps)
+    key.shadow.camera.far = 8;
     key.shadow.bias = -0.0004;
-    key.shadow.normalBias = 0.02; // prevents shadow acne on flat caps
+    key.shadow.normalBias = 0.006; // prevents shadow acne on flat caps
     scene.add(key);
     const rim = new THREE.DirectionalLight(0xdbe8ff, 0.6);
     rim.position.set(-2, 1.5, -2);
@@ -505,6 +517,7 @@ const Trajectory3DViewer: React.FC<Trajectory3DViewerProps> = ({
       canvas.removeEventListener("dblclick", onDoubleClick);
       controls.dispose();
       model.dispose();
+      envTarget.dispose();
       floorGeo.dispose();
       floorMat.dispose();
       trailGeo.dispose();

@@ -8,7 +8,7 @@ import api from "@/app/services/api";
 
 /**
  * Sends the user back to sign in when their token has expired (the backend
- * issues tokens valid for 2 hours) instead of letting every request fail with
+ * issues tokens valid for 8 hours) instead of letting every request fail with
  * "Request failed with status code 401".
  *
  * - Before expiry: a timer fires at the token's `exp` time.
