@@ -1,8 +1,25 @@
 import { useEffect, useRef, useState } from "react";
 import { io, Socket } from "socket.io-client";
 
-// IMPORTANT: Change this to your socket server address, not the robot's IP
-const SOCKET_URL = "http://192.168.1.11:5000"; // Change to your Socket.IO server IP
+// Address of the Python robot bridge (rtde_test.py), not the robot's IP.
+// Set NEXT_PUBLIC_SOCKET_URL in .env.local to change it.
+const SOCKET_URL =
+  process.env.NEXT_PUBLIC_SOCKET_URL || "http://localhost:5000";
+
+/** Live sample from the bridge's "robot_pose" event (UR base frame, meters / radians). */
+export type RobotPose = {
+  q: number[]; // 6 joint angles
+  tcp: number[]; // x, y, z, rx, ry, rz
+  robot_mode: number;
+  safety_mode: number;
+  runtime_state: number;
+  t: number; // bridge timestamp (s)
+  /** Spray gun during a paint run: on/off and an id that changes with every run. */
+  gun?: { on: boolean; run: number };
+  /** The bridge can bring the arm to the start of a job (older versions cannot). */
+  approach?: boolean;
+  receivedAt?: number; // browser time (ms), set on arrival
+};
 
 type RobotState = {
   timestamp: number;
@@ -28,6 +45,7 @@ export function useCobotSocket({
   onError?: (error: any) => void;
 }) {
   const socketRef = useRef<Socket | null>(null);
+  const livePoseRef = useRef<RobotPose | null>(null);
   const [socketStatus, setSocketStatus] = useState<string | null>(null);
   const [reconnectAttempts, setReconnectAttempts] = useState(0);
   const [isConnected, setIsConnected] = useState(false);
@@ -72,6 +90,15 @@ export function useCobotSocket({
 
     socket.on("robot_state", (data: RobotState) => {
       onState?.(data);
+    });
+
+    // ~20 Hz joint stream for the 3D digital twin. Stored in a ref (not state)
+    // so it never re-renders the page; the 3D viewer reads it every frame.
+    socket.on("robot_pose", (data: RobotPose) => {
+      livePoseRef.current = { ...data, receivedAt: Date.now() };
+    });
+    socket.on("disconnect", () => {
+      livePoseRef.current = null;
     });
 
     socket.on("robot_status", (data) => {
@@ -161,7 +188,11 @@ export function useCobotSocket({
       roll: number;
       pitch: number;
       yaw: number;
-    }[]
+    }[],
+    /** Paint job of this trajectory: the bridge uses it to measure glue use for the KPIs. */
+    paint?: { spray: boolean[]; gun: { flow: number; color: string } } | null,
+    /** Joint poses to drive through before the first point, planned from the pose `from`. */
+    approach?: { from: number[]; route: number[][] } | null
   ) {
     if (!socketRef.current?.connected) {
       onError?.({
@@ -177,7 +208,11 @@ export function useCobotSocket({
       pt.pitch,
       pt.yaw,
     ]);
-    socketRef.current.emit("set_setpoints", { setpoints });
+    socketRef.current.emit("set_setpoints", {
+      setpoints,
+      paint: paint ? { spray: paint.spray, flow_ml_min: paint.gun.flow, color: paint.gun.color } : null,
+      approach: approach ?? null,
+    });
   }
 
   return {
@@ -192,5 +227,6 @@ export function useCobotSocket({
     powerOff,
     brakeRelease,
     socket: socketRef.current,
+    livePoseRef,
   };
 }

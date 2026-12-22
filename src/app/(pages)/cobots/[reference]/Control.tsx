@@ -3,19 +3,49 @@ import { useState, useEffect, useRef } from "react";
 import Link from "next/link";
 import axios from "axios";
 import {
-  Play,
+  ChevronRight,
+  Clock,
+  Droplets,
+  Flag,
   Pause,
-  Square,
-  List,
+  Play,
   Plus,
   Power,
-  ShieldOff,
+  PowerOff,
   RefreshCw,
+  Route,
+  ShieldAlert,
+  ShieldOff,
+  Square,
+  WifiOff,
 } from "lucide-react";
+import { cn } from "@/lib/utils";
+import { Button } from "@/components/ui/button";
+import { Badge } from "@/components/ui/badge";
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/card";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import { ErrorAlert } from "@/components/feedback/states";
 import Trajectory3DViewer from "@/components/Trajectory3DViewer";
 import { KpiSummary } from "./types";
 import { API_CONFIG } from "@/configs";
 import { useCobotSocket } from "@/hooks/useCobotSocket";
+import { formatVolume } from "@/lib/paint/deposit";
+import { prepareStart } from "@/lib/paint/approach";
+import { glueNeeded, type PaintJob } from "@/lib/paint/plan";
+import type { GlueTank } from "@/hooks/useGlue";
 
 // Types
 interface TrajectoryPoint {
@@ -31,6 +61,7 @@ interface Trajectory {
   id: number;
   name: string;
   configuration: TrajectoryPoint[];
+  paint?: PaintJob | null;
   cobotReference?: string;
   createdAt?: Date;
   updatedAt?: Date;
@@ -54,6 +85,8 @@ interface ControlProps {
   setStatus: (status: string) => void;
   startRealTimeUpdates: () => void;
   stopRealTimeUpdates: () => void;
+  tanks?: GlueTank[];
+  onOpenGlue: () => void;
 }
 
 const safeNumber = (val: any) =>
@@ -69,6 +102,8 @@ const Control = ({
   setStatus,
   startRealTimeUpdates,
   stopRealTimeUpdates,
+  tanks,
+  onOpenGlue,
 }: ControlProps) => {
   const [selectedTask, setSelectedTask] = useState<string | null>(null);
   const [showTaskDropdown, setShowTaskDropdown] = useState<boolean>(false);
@@ -84,6 +119,7 @@ const Control = ({
   const [trajStartTime, setTrajStartTime] = useState<number | null>(null);
   const [trajEndTime, setTrajEndTime] = useState<number | null>(null);
   const [trajDuration, setTrajDuration] = useState<number | null>(null);
+  const [glueUsed, setGlueUsed] = useState<number | null>(null); // litres, measured by the bridge
 
   // Live duration timer for updating the Duration field
   const [liveDuration, setLiveDuration] = useState<number | null>(null);
@@ -108,6 +144,7 @@ const Control = ({
     powerOff,
     brakeRelease,
     socket,
+    livePoseRef,
   } = useCobotSocket({
     onState: (state) => {
       setRobotState(state);
@@ -147,12 +184,13 @@ const Control = ({
   useEffect(() => {
     let interval: NodeJS.Timeout | undefined;
     if (trajStartTime && !trajEndTime && robotStatus === "running") {
-      interval = setInterval(() => {
-        setLiveDuration(Math.floor(Date.now() / 1000) - trajStartTime);
-      }, 1000);
-    } else {
-      setLiveDuration(null);
+      const tick = () =>
+        setLiveDuration(Math.floor(Date.now() / 1000 - trajStartTime));
+      tick();
+      interval = setInterval(tick, 1000);
     }
+    // When paused or stopped, keep the last value so the timer freezes
+    // instead of falling back to "--:--:--".
     return () => {
       if (interval) clearInterval(interval);
     };
@@ -165,13 +203,16 @@ const Control = ({
         setTrajStartTime(data.start_time);
         setTrajEndTime(null);
         setTrajDuration(null);
+        setGlueUsed(null);
         runningTrajectoryRef.current = true;
       };
       const onTrajectoryEnd = (data: {
         start_time: number;
         end_time: number;
         duration: number;
+        glue_used?: number | null;
       }) => {
+        setGlueUsed(data.glue_used ?? null);
         setTrajStartTime(data.start_time);
         setTrajEndTime(data.end_time);
         setTrajDuration(data.duration);
@@ -204,7 +245,8 @@ const Control = ({
       // Listen for stop event to save KPI as well
       socket.on(
         "trajectory_stopped",
-        (data: { start_time: number; end_time: number; duration: number }) => {
+        (data: { start_time: number; end_time: number; duration: number; glue_used?: number | null }) => {
+          setGlueUsed(data.glue_used ?? null);
           setTrajStartTime(data.start_time);
           setTrajEndTime(data.end_time);
           setTrajDuration(data.duration);
@@ -272,6 +314,26 @@ const Control = ({
       setError("Please select a task before starting the robot.");
       return;
     }
+    // A paint job starts with the arm in the exact shape it was checked for, wherever the arm is now
+    const job = trajectories.find((t) => t.name === selectedTask);
+    let approach: { from: number[]; route: number[][] } | null = null;
+    if (job?.paint && robotStatus !== "paused") {
+      const pose = livePoseRef.current;
+      if (!pose || Date.now() - (pose.receivedAt ?? 0) > 2000) {
+        setError("The position of the robot is not known. Check that the robot is on and connected, then press Start again.");
+        return;
+      }
+      if (!pose.approach) {
+        setError("Restart the robot bridge (rtde_test.py): the running version cannot bring the arm to the start of a paint job safely.");
+        return;
+      }
+      const ready = prepareStart(job.paint.part, job.configuration, pose.q);
+      if ("problem" in ready) {
+        setError(ready.problem);
+        return;
+      }
+      approach = { from: pose.q, route: ready.route };
+    }
     try {
       setTrajStartTime(Date.now() / 1000); // fallback until socket event arrives
       setTrajEndTime(null);
@@ -280,7 +342,7 @@ const Control = ({
       // Set the setpoints for the selected trajectory before starting!
       const trajectory = trajectories.find((t) => t.name === selectedTask);
       if (trajectory && trajectory.configuration) {
-        sendSetpoints(trajectory.configuration);
+        sendSetpoints(trajectory.configuration, trajectory.paint, approach);
       }
 
       start();
@@ -312,6 +374,12 @@ const Control = ({
 
       stop();
 
+      if (trajStartTime && !trajEndTime) {
+        setTrajEndTime(stopTime);
+        setTrajDuration(duration);
+        setLiveDuration(null);
+      }
+
       await axios.post(
         `${API_CONFIG.API_URL}/cobots/${cobotReference}/stop`,
         {},
@@ -323,10 +391,7 @@ const Control = ({
       );
 
       if (trajStartTime) {
-        setTrajEndTime(stopTime);
-        setTrajDuration(duration);
         setProducedPieces((prev) => safeNumber(prev) + 1);
-        setLiveDuration(null);
 
         // Save KPI on stop
         /*axios
@@ -384,7 +449,7 @@ const Control = ({
     // Optionally set setpoints immediately when selecting a trajectory
     const trajectory = trajectories.find((t) => t.id === trajectoryId);
     if (trajectory && trajectory.configuration) {
-      sendSetpoints(trajectory.configuration);
+      sendSetpoints(trajectory.configuration, trajectory.paint);
     } else {
       setError("Selected trajectory has no configuration.");
       return;
@@ -453,373 +518,372 @@ const Control = ({
     return d.toLocaleString();
   }
 
+  const selectedTrajectory = selectedTask
+    ? trajectories.find((t) => t.name === selectedTask)
+    : undefined;
+
+  // Glue the selected job needs, against what is left in its tank
+  const paint = selectedTrajectory?.paint;
+  const needed = selectedTrajectory && paint ? glueNeeded(selectedTrajectory.configuration, paint) : 0;
+  const tank = paint ? tanks?.find((t) => t.color === paint.gun.color.toLowerCase()) : undefined;
+  const shortOfGlue = !!tank && tank.remaining < needed;
+  const glueDeleted = !!paint && !!tanks && !tank;
+
+  const durationText = (() => {
+    if (trajDuration !== null) return formatDuration(trajDuration);
+    if (trajStartTime) return formatDuration(liveDuration ?? 0);
+    return "00:00:00";
+  })();
+
+  const statusTone =
+    robotStatus === "running"
+      ? "bg-success/10 text-success"
+      : robotStatus === "paused"
+      ? "bg-warning/15 text-warning-foreground"
+      : robotStatus === "disconnected"
+      ? "bg-muted text-muted-foreground"
+      : "bg-destructive/10 text-destructive";
+  const statusDot =
+    robotStatus === "running"
+      ? "bg-success animate-pulse"
+      : robotStatus === "paused"
+      ? "bg-warning"
+      : robotStatus === "disconnected"
+      ? "bg-muted-foreground/50"
+      : "bg-destructive";
+
+  const createHref = `/cobots/${cobotReference}/trajectories/create`;
+
   return (
-    <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 md:gap-6">
+    <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
       {error && !connectionError && (
-        <div className="lg:col-span-3 bg-red-100 border border-red-400 text-red-700 px-4 py-3 rounded relative">
-          <span className="block sm:inline">{error}</span>
-          <button
-            className="absolute top-0 bottom-0 right-0 px-4 py-3"
-            onClick={() => setError(null)}
-            aria-label="Dismiss"
-          >
-            <svg
-              className="h-6 w-6 text-red-500"
-              xmlns="http://www.w3.org/2000/svg"
-              fill="none"
-              viewBox="0 0 24 24"
-              stroke="currentColor"
-              aria-hidden="true"
-            >
-              <path
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                strokeWidth="2"
-                d="M6 18L18 6M6 6l12 12"
-              />
-            </svg>
-          </button>
-        </div>
+        <ErrorAlert
+          message={error}
+          onDismiss={() => setError(null)}
+          className="lg:col-span-3"
+        />
       )}
 
       {connectionError && (
-        <div className="lg:col-span-3 bg-yellow-100 border border-yellow-400 text-yellow-700 px-4 py-3 rounded relative">
-          <span className="block sm:inline font-medium">
-            Robot Connection Error
-          </span>
-          <p className="mt-1">
-            Cannot connect to the robot server. Please check that:
-          </p>
-          <ul className="list-disc ml-5 mt-1">
-            <li>The robot server is running at the correct address</li>
-            <li>Your network connection is stable</li>
-            <li>There are no firewall issues blocking the connection</li>
-          </ul>
-          <div className="mt-2">
-            <button
+        <Alert className="border-warning/50 bg-warning/10 lg:col-span-3 [&>svg]:text-warning-foreground">
+          <WifiOff />
+          <AlertTitle>Can&apos;t reach the robot server</AlertTitle>
+          <AlertDescription>
+            <ul className="mt-1 list-disc space-y-0.5 pl-4 text-muted-foreground">
+              <li>Check the robot server is running at the right address</li>
+              <li>Check your network connection is stable</li>
+              <li>Check no firewall is blocking the connection</li>
+            </ul>
+            <Button
+              size="sm"
+              variant="outline"
+              className="mt-3 bg-background"
               onClick={handleReconnect}
               disabled={reconnecting}
-              className={`bg-blue-500 hover:bg-blue-600 text-white px-4 py-2 rounded-lg transition-colors ${
-                reconnecting ? "opacity-50 cursor-not-allowed" : ""
-              }`}
             >
-              {reconnecting ? "Reconnecting..." : "Try Reconnecting"}
-            </button>
-          </div>
-        </div>
+              <RefreshCw className={reconnecting ? "animate-spin" : ""} />
+              {reconnecting ? "Reconnecting…" : "Try reconnecting"}
+            </Button>
+          </AlertDescription>
+        </Alert>
       )}
 
-      <div className="lg:col-span-2 bg-white rounded-lg shadow-md overflow-hidden border border-gray-200 flex flex-col">
-        <div className="p-4 border-b border-gray-200 flex flex-col md:flex-row gap-3 md:gap-6 items-center justify-between">
-          {/* Control buttons */}
-          <div className="flex flex-wrap gap-2 w-full md:w-auto justify-center md:justify-start">
-            <button
-              onClick={handleStart}
-              className={`${
-                isButtonDisabled("start")
-                  ? "bg-gray-400 cursor-not-allowed"
-                  : "bg-green-500 hover:bg-green-600"
-              } text-white px-4 py-2 rounded-lg flex items-center justify-center transition-colors`}
-              disabled={isButtonDisabled("start")}
+      {glueDeleted && robotStatus !== "running" && (
+        <Alert className="border-warning/50 bg-warning/10 lg:col-span-3 [&>svg]:text-warning-foreground">
+          <Droplets />
+          <AlertTitle>The glue of this job is not on the Glue page</AlertTitle>
+          <AlertDescription className="flex flex-wrap items-center justify-between gap-3">
+            <span>The job can run, but its glue will not be taken off any tank. Create the glue again, or edit the trajectory and choose another one.</span>
+            <Button size="sm" variant="outline" className="bg-background" onClick={onOpenGlue}>
+              Open Glue
+            </Button>
+          </AlertDescription>
+        </Alert>
+      )}
+
+      {tank && shortOfGlue && robotStatus !== "running" && (
+        <Alert className="border-warning/50 bg-warning/10 lg:col-span-3 [&>svg]:text-warning-foreground">
+          <Droplets />
+          <AlertTitle>Not enough {tank.name} for this job</AlertTitle>
+          <AlertDescription className="flex flex-wrap items-center justify-between gap-3">
+            <span>
+              It needs about {formatVolume(needed)} and{" "}
+              {tank.configured ? `the tank has ${formatVolume(tank.remaining)} left.` : "no glue has been recorded for this tank yet."}
+            </span>
+            <Button size="sm" variant="outline" className="bg-background" onClick={onOpenGlue}>
+              Refill glue
+            </Button>
+          </AlertDescription>
+        </Alert>
+      )}
+
+      {/* Main: run controls + 3D view */}
+      <Card className="flex flex-col overflow-hidden lg:col-span-2">
+        <div className="flex flex-col gap-3 border-b p-4 sm:flex-row sm:items-center sm:justify-between">
+          <div className="w-full sm:max-w-xs">
+            <Select
+              value={selectedTrajectory ? String(selectedTrajectory.id) : ""}
+              onValueChange={(v) => {
+                const t = trajectories.find((tr) => String(tr.id) === v);
+                if (t) handleSelectTask(t.id, t.name);
+              }}
             >
-              <Play size={18} className="mr-2" />
-              Start
-            </button>
-            <button
-              onClick={handleStop}
-              className={`${
-                isButtonDisabled("stop")
-                  ? "bg-gray-400 cursor-not-allowed"
-                  : "bg-red-500 hover:bg-red-600"
-              } text-white px-4 py-2 rounded-lg flex items-center justify-center transition-colors`}
-              disabled={isButtonDisabled("stop")}
-            >
-              <Square size={18} className="mr-2" />
-              Stop
-            </button>
-            <button
-              onClick={handlePause}
-              className={`${
-                isButtonDisabled("pause")
-                  ? "bg-gray-400 cursor-not-allowed"
-                  : "bg-yellow-500 hover:bg-yellow-600"
-              } text-white px-4 py-2 rounded-lg flex items-center justify-center transition-colors`}
-              disabled={isButtonDisabled("pause")}
-            >
-              <Pause size={18} className="mr-2" />
-              Pause
-            </button>
-          </div>
-          {/* Task dropdown */}
-          <div className="relative w-full md:w-auto flex justify-center md:justify-end mt-3 md:mt-0 flex-shrink-0">
-            <button
-              onClick={() => setShowTaskDropdown((show) => !show)}
-              className="bg-blue-500 hover:bg-blue-600 text-white px-4 py-2 rounded-lg flex items-center justify-center transition-colors w-full md:w-auto"
-              style={{ minWidth: 150 }}
-            >
-              <List size={18} className="mr-2" />
-              {selectedTask ? selectedTask : "Select Task"}
-            </button>
-            {showTaskDropdown && (
-              <div className="absolute right-0 mt-2 w-full md:w-64 bg-white border border-gray-200 rounded-md shadow-lg z-10">
-                <div className="px-4 py-2 bg-gray-50 border-b border-gray-200">
-                  <h4 className="font-semibold">Available Trajectories</h4>
-                </div>
-                <ul className="max-h-60 overflow-y-auto">
-                  {trajectories.map((traj) => (
-                    <li
+              <SelectTrigger aria-label="Trajectory to run">
+                <span className="flex min-w-0 items-center gap-2">
+                  <Route className="size-4 shrink-0 text-muted-foreground" />
+                  <span className="truncate">
+                    <SelectValue placeholder="Select a trajectory…" />
+                  </span>
+                </span>
+              </SelectTrigger>
+              <SelectContent>
+                {trajectories.length === 0 ? (
+                  <div className="px-2 py-6 text-center text-sm text-muted-foreground">
+                    No trajectories yet
+                  </div>
+                ) : (
+                  trajectories.map((traj) => (
+                    <SelectItem
                       key={traj.id}
-                      className="border-b border-gray-100 last:border-b-0"
+                      value={String(traj.id)}
+                      hint={
+                        /\bpts?\b/i.test(traj.name)
+                          ? undefined
+                          : `${traj.configuration?.length ?? 0} pts`
+                      }
                     >
-                      <button
-                        onClick={() => handleSelectTask(traj.id, traj.name)}
-                        className="w-full text-left px-4 py-2 hover:bg-gray-100 flex justify-between items-center"
-                      >
-                        <span className="truncate mr-2">{traj.name}</span>
-                        <span className="text-xs text-gray-500 whitespace-nowrap">
-                          {traj.createdAt
-                            ? new Date(traj.createdAt).toLocaleDateString()
-                            : ""}
-                        </span>
-                      </button>
-                    </li>
-                  ))}
-                  {trajectories.length === 0 && (
-                    <li className="px-4 py-2 text-gray-500 italic">
-                      No trajectories available
-                    </li>
-                  )}
-                </ul>
-                <div className="px-4 py-2 bg-gray-50 border-t border-gray-200">
-                  <Link
-                    href={`/cobots/${cobotReference}/trajectories/create`}
-                    className="text-blue-500 hover:text-blue-700 text-sm flex items-center"
-                    onClick={() => setShowTaskDropdown(false)}
-                  >
-                    <Plus size={16} className="mr-1" />
-                    Create New Trajectory
-                  </Link>
-                </div>
-              </div>
-            )}
+                      {traj.name}
+                    </SelectItem>
+                  ))
+                )}
+              </SelectContent>
+            </Select>
+          </div>
+
+          <div className="flex gap-2">
+            <Button
+              onClick={handleStart}
+              disabled={isButtonDisabled("start")}
+              className="flex-1 bg-success text-success-foreground hover:bg-success/90 sm:flex-none"
+            >
+              <Play /> Start
+            </Button>
+            <Button
+              variant="outline"
+              onClick={handlePause}
+              disabled={isButtonDisabled("pause")}
+              className="flex-1 sm:flex-none"
+            >
+              <Pause /> Pause
+            </Button>
+            <Button
+              variant="destructive"
+              onClick={handleStop}
+              disabled={isButtonDisabled("stop")}
+              className="flex-1 sm:flex-none"
+            >
+              <Square /> Stop
+            </Button>
           </div>
         </div>
 
-        {/* Trajectory3DViewer container */}
-        <div className="p-4 flex flex-col bg-gray-50">
-          <div className="w-full h-64 sm:h-72 md:h-80 bg-white border-4 border-gray-200 flex items-center justify-center mx-auto mb-4 shadow-inner overflow-hidden rounded-2xl">
+        <div className="relative flex-1 bg-muted/30 p-4">
+          <div className="relative h-80 overflow-hidden rounded-lg border bg-background sm:h-96 md:h-[34rem]">
             <Trajectory3DViewer
-              points={
-                selectedTask
-                  ? trajectories.find((t) => t.name === selectedTask)
-                      ?.configuration || []
-                  : []
-              }
-              pointSize={0.6}
+              points={selectedTrajectory?.configuration || []}
+              livePoseRef={livePoseRef}
+              paint={selectedTrajectory?.paint}
             />
-          </div>
-          <div className="flex flex-col items-center">
-            {selectedTask ? (
-              <div className="text-sm font-medium text-gray-700 mb-2">
-                Current Task:{" "}
-                <span className="text-teal-600">{selectedTask}</span>
-              </div>
-            ) : (
-              <div className="text-sm text-gray-500 italic mb-2">
-                No task selected
-              </div>
-            )}
-            <div
-              className={`text-sm font-medium ${
-                robotStatus === "running"
-                  ? "text-green-500"
-                  : robotStatus === "paused"
-                  ? "text-yellow-500"
-                  : robotStatus === "disconnected"
-                  ? "text-gray-500"
-                  : "text-red-500"
-              }`}
-            >
-              Status: {robotStatus}
+            <div className="pointer-events-none absolute left-3 top-12 flex max-w-[60%] flex-wrap gap-2">
+              <span
+                className={cn(
+                  "inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium capitalize shadow-sm backdrop-blur",
+                  statusTone
+                )}
+              >
+                <span className={cn("size-1.5 rounded-full", statusDot)} />
+                {robotStatus}
+              </span>
+              <span className="inline-flex min-w-0 items-center gap-1.5 rounded-full bg-background/80 px-2.5 py-1 text-xs font-medium shadow-sm backdrop-blur">
+                <Route className="size-3 shrink-0 text-muted-foreground" />
+                <span className="truncate">{selectedTask ?? "No trajectory selected"}</span>
+              </span>
             </div>
           </div>
         </div>
 
-        {/* Robot state display - only render if robotState exists */}
         {robotState && (
-          <div className="px-4 pb-4 pt-2 overflow-x-auto">
-            <pre className="bg-gray-50 text-xs rounded p-2 whitespace-pre-wrap break-all m-0">
+          <details className="group border-t">
+            <summary className="flex cursor-pointer select-none items-center gap-2 px-4 py-3 text-sm font-medium text-muted-foreground hover:text-foreground">
+              <ChevronRight className="size-4 transition-transform group-open:rotate-90" />
+              Raw robot state
+            </summary>
+            <pre className="m-0 max-h-72 overflow-auto bg-muted/40 px-4 py-3 font-mono text-xs">
               {JSON.stringify(robotState, null, 2)}
             </pre>
-          </div>
+          </details>
         )}
-      </div>
+      </Card>
 
       {/* Sidebar */}
-      <div className="space-y-4 md:space-y-6">
-        <div className="bg-white rounded-lg shadow-md overflow-hidden border border-gray-200">
-          <div className="p-4 bg-gray-50 border-b border-gray-200">
-            <h3 className="text-lg font-semibold text-gray-800">
-              Robot Controls
-            </h3>
-          </div>
-          <div className="p-6 flex flex-col gap-3">
-            <button
-              onClick={powerOn}
-              className={`${
-                isButtonDisabled("power_on")
-                  ? "bg-gray-400 cursor-not-allowed"
-                  : "bg-blue-500 hover:bg-blue-600"
-              } text-white px-4 py-2 rounded-lg flex items-center justify-center transition-colors`}
-              disabled={isButtonDisabled("power_on")}
-            >
-              <Power size={18} className="mr-2" />
-              Power On
-            </button>
-            <button
-              onClick={powerOff}
-              className={`${
-                isButtonDisabled("power_off")
-                  ? "bg-gray-400 cursor-not-allowed"
-                  : "bg-gray-800 hover:bg-gray-900"
-              } text-white px-4 py-2 rounded-lg flex items-center justify-center transition-colors`}
-              disabled={isButtonDisabled("power_off")}
-            >
-              <Power size={18} className="mr-2" />
-              Power Off
-            </button>
-            <button
+      <div className="space-y-6">
+        <Card>
+          <CardHeader className="pb-4">
+            <CardTitle className="text-base">Connection</CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-3">
+            <div className="flex items-center justify-between">
+              <span className="text-sm text-muted-foreground">Robot server</span>
+              <Badge
+                variant={
+                  isConnected
+                    ? "success"
+                    : connectionError
+                    ? "destructive"
+                    : "warning"
+                }
+              >
+                <span
+                  className={cn(
+                    "size-1.5 rounded-full",
+                    isConnected
+                      ? "bg-success"
+                      : connectionError
+                      ? "animate-pulse bg-destructive"
+                      : "bg-warning"
+                  )}
+                />
+                {isConnected
+                  ? "Connected"
+                  : connectionError
+                  ? "Connection error"
+                  : "Disconnected"}
+              </Badge>
+            </div>
+            {cobot && (
+              <div className="flex items-center justify-between">
+                <span className="text-sm text-muted-foreground">IP address</span>
+                <span className="font-mono text-sm">{cobot.ipAddress}</span>
+              </div>
+            )}
+            {!isConnected && !reconnecting && (
+              <Button
+                variant="outline"
+                size="sm"
+                className="w-full"
+                onClick={handleReconnect}
+              >
+                <RefreshCw /> Reconnect
+              </Button>
+            )}
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardHeader className="pb-4">
+            <CardTitle className="text-base">Power &amp; brakes</CardTitle>
+            <CardDescription>Robot arm power state</CardDescription>
+          </CardHeader>
+          <CardContent className="grid gap-2">
+            {protectiveStop && (
+              <Alert variant="destructive" className="mb-2">
+                <ShieldAlert />
+                <AlertTitle>Protective stop</AlertTitle>
+                <AlertDescription>
+                  <Button
+                    size="sm"
+                    variant="destructive"
+                    className="mt-2"
+                    onClick={handleRecover}
+                  >
+                    <RefreshCw /> Recover
+                  </Button>
+                </AlertDescription>
+              </Alert>
+            )}
+            <div className="grid grid-cols-2 gap-2">
+              <Button
+                variant="outline"
+                onClick={powerOn}
+                disabled={isButtonDisabled("power_on")}
+              >
+                <Power className="text-success" /> Power on
+              </Button>
+              <Button
+                variant="outline"
+                onClick={powerOff}
+                disabled={isButtonDisabled("power_off")}
+              >
+                <PowerOff /> Power off
+              </Button>
+            </div>
+            <Button
+              variant="secondary"
               onClick={brakeRelease}
-              className={`${
-                isButtonDisabled("brake_release")
-                  ? "bg-gray-400 cursor-not-allowed"
-                  : "bg-teal-500 hover:bg-teal-600"
-              } text-white px-4 py-2 rounded-lg flex items-center justify-center transition-colors`}
               disabled={isButtonDisabled("brake_release")}
             >
-              <ShieldOff size={18} className="mr-2" />
-              Brake Release
-            </button>
-            {protectiveStop && (
-              <button
-                onClick={handleRecover}
-                className="bg-orange-500 hover:bg-orange-600 text-white px-4 py-2 rounded-lg flex items-center justify-center"
-              >
-                <RefreshCw size={18} className="mr-2 animate-spin" />
-                Recover Protective Stop
-              </button>
-            )}
-          </div>
-        </div>
+              <ShieldOff /> Release brakes
+            </Button>
+          </CardContent>
+        </Card>
 
-        <div className="bg-white rounded-lg shadow-md overflow-hidden border border-gray-200">
-          <div className="p-4 bg-gray-50 border-b border-gray-200">
-            <h3 className="text-lg font-semibold text-gray-800">Status</h3>
-          </div>
-          <div className="p-6 space-y-3">
-            <div className="grid grid-cols-1 gap-4">
-              {/* Trajectory Times */}
-              <div className="bg-gray-50 p-3 rounded-lg">
-                <div className="text-xs text-gray-500 mb-1">
-                  Trajectory Start Time
-                </div>
-                <div className="text-sm font-medium text-gray-800">
-                  {trajStartTime ? formatDate(trajStartTime) : "--"}
-                </div>
+        <Card>
+          <CardHeader className="pb-4">
+            <CardTitle className="text-base">Current run</CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-4">
+            <div className="rounded-lg bg-muted/50 p-4 text-center">
+              <div className="text-xs font-medium uppercase tracking-wider text-muted-foreground">
+                Duration
               </div>
-              <div className="bg-gray-50 p-3 rounded-lg">
-                <div className="text-xs text-gray-500 mb-1">
-                  Trajectory End Time
-                </div>
-                <div className="text-sm font-medium text-gray-800">
-                  {trajEndTime ? formatDate(trajEndTime) : "--"}
-                </div>
+              <div className="mt-1 font-mono text-3xl font-semibold tabular-nums">
+                {durationText}
               </div>
-              <div className="bg-gray-50 p-3 rounded-lg">
-                <div className="text-xs text-gray-500 mb-1">Duration</div>
-                <div className="text-sm font-medium text-gray-800">
-                  {(() => {
-                    if (
-                      trajStartTime &&
-                      !trajEndTime &&
-                      robotStatus === "running"
-                    ) {
-                      return formatDuration(liveDuration ?? 0);
-                    }
-                    if (trajDuration !== null) {
-                      return formatDuration(trajDuration);
-                    }
-                    return "--";
-                  })()}
-                </div>
+            </div>
+            <dl className="grid gap-2 text-sm">
+              <div className="flex items-center justify-between gap-4">
+                <dt className="flex items-center gap-1.5 text-muted-foreground">
+                  <Clock className="size-3.5" /> Started
+                </dt>
+                <dd className="text-right tabular-nums">
+                  {trajStartTime ? formatDate(trajStartTime) : "—"}
+                </dd>
               </div>
-              {/* Other KPIs */}
+              <div className="flex items-center justify-between gap-4">
+                <dt className="flex items-center gap-1.5 text-muted-foreground">
+                  <Flag className="size-3.5" /> Ended
+                </dt>
+                <dd className="text-right tabular-nums">
+                  {trajEndTime ? formatDate(trajEndTime) : "—"}
+                </dd>
+              </div>
+              {glueUsed !== null && (
+                <div className="flex items-center justify-between gap-4">
+                  <dt className="flex items-center gap-1.5 text-muted-foreground">
+                    <Droplets className="size-3.5" /> Glue used
+                  </dt>
+                  <dd className="font-semibold tabular-nums">{formatVolume(glueUsed)}</dd>
+                </div>
+              )}
               {kpiSummary?.totalSprayingTime && (
-                <div className="bg-gray-50 p-3 rounded-lg">
-                  <div className="text-xs text-gray-500 mb-1">
-                    Total Spraying Time
-                  </div>
-                  <div className="text-xl font-semibold text-teal-600">
+                <div className="flex items-center justify-between gap-4 border-t pt-2">
+                  <dt className="flex items-center gap-1.5 text-muted-foreground">
+                    <Droplets className="size-3.5" /> Total spraying time
+                  </dt>
+                  <dd className="font-semibold text-primary tabular-nums">
                     {kpiSummary.totalSprayingTime}
-                  </div>
+                  </dd>
                 </div>
               )}
-            </div>
+            </dl>
+          </CardContent>
+        </Card>
 
-            <div className="mt-4 pt-4 border-t border-gray-100">
-              <div className="flex justify-between items-center">
-                <span className="font-medium text-gray-700">
-                  Connection Status:
-                </span>
-                <span
-                  className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium ${
-                    isConnected
-                      ? "bg-green-100 text-green-800"
-                      : connectionError
-                      ? "bg-red-100 text-red-800 animate-pulse"
-                      : "bg-yellow-100 text-yellow-800"
-                  }`}
-                >
-                  <span
-                    className={`h-2 w-2 rounded-full ${
-                      isConnected
-                        ? "bg-green-500"
-                        : connectionError
-                        ? "bg-red-500"
-                        : "bg-yellow-500"
-                    } mr-1.5`}
-                  ></span>
-                  {isConnected
-                    ? "Connected"
-                    : connectionError
-                    ? "Connection Error"
-                    : "Disconnected"}
-                </span>
-              </div>
-              {cobot && (
-                <div className="text-sm text-gray-500 mt-2">
-                  IP Address: {cobot.ipAddress}
-                </div>
-              )}
-              {!isConnected && !reconnecting && (
-                <button
-                  onClick={handleReconnect}
-                  className="mt-2 text-sm text-blue-500 hover:text-blue-700"
-                >
-                  Reconnect
-                </button>
-              )}
-            </div>
-          </div>
-        </div>
-
-        <Link
-          href={`/cobots/${cobotReference}/trajectories/create`}
-          className="bg-blue-500 hover:bg-blue-600 text-white px-4 py-3 rounded-lg flex items-center justify-center transition-colors w-full"
-        >
-          <Plus size={20} className="mr-2" />
-          Create Trajectory
-        </Link>
+        <Button asChild variant="outline" className="w-full">
+          <Link href={createHref}>
+            <Plus /> Create trajectory
+          </Link>
+        </Button>
       </div>
     </div>
   );

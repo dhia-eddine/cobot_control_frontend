@@ -1,4 +1,20 @@
+"use client";
+
 import React from "react";
+import { Mail } from "lucide-react";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import { Avatar, AvatarFallback } from "@/components/ui/avatar";
+import { Button } from "@/components/ui/button";
+import { Separator } from "@/components/ui/separator";
+import { RoleBadge } from "@/components/users/role-badge";
+import { getInitials } from "@/hooks/use-current-user";
 
 interface User {
   id: number;
@@ -11,7 +27,7 @@ interface UserDetailsModalProps {
   isOpen: boolean;
   onClose: () => void;
   user: User | null;
-  hideId?: boolean; // <-- add this prop
+  hideId?: boolean;
 }
 
 const UserDetailsModal: React.FC<UserDetailsModalProps> = ({
@@ -20,58 +36,51 @@ const UserDetailsModal: React.FC<UserDetailsModalProps> = ({
   user,
   hideId = false,
 }) => {
-  if (!isOpen || !user) return null;
-
   return (
-    <div
-      className="fixed inset-0 bg-gray-600 bg-opacity-50 flex items-center justify-center z-50 p-4"
-      style={{ zIndex: 9999 }}
-    >
-      <div className="bg-white rounded-lg shadow-xl p-4 md:p-6 w-full max-w-md max-h-[90vh] overflow-y-auto">
-        <div className="flex justify-between items-center mb-4 md:mb-6">
-          <h2 className="text-xl md:text-2xl font-bold text-gray-800">
-            User Details
-          </h2>
-          <button
-            onClick={onClose}
-            className="text-gray-400 hover:text-gray-600 text-xl"
-            aria-label="Close"
-          >
-            &times;
-          </button>
-        </div>
-        <div className="space-y-4">
-          <div>
-            <span className="block font-semibold text-gray-700">Name:</span>
-            <span className="text-gray-900">{user.name}</span>
+    <Dialog open={isOpen && !!user} onOpenChange={(open) => !open && onClose()}>
+      <DialogContent className="sm:max-w-md">
+        <DialogHeader>
+          <DialogTitle>{hideId ? "Your profile" : "User details"}</DialogTitle>
+          <DialogDescription className="sr-only">
+            Account information
+          </DialogDescription>
+        </DialogHeader>
+        {user && (
+          <div className="space-y-5">
+            <div className="flex items-center gap-4">
+              <Avatar className="size-14">
+                <AvatarFallback className="bg-primary/10 text-lg text-primary">
+                  {getInitials(user.name, user.email)}
+                </AvatarFallback>
+              </Avatar>
+              <div className="min-w-0 space-y-1">
+                <p className="truncate font-semibold">{user.name}</p>
+                <RoleBadge role={user.role} />
+              </div>
+            </div>
+            <Separator />
+            <dl className="grid grid-cols-[auto_1fr] gap-x-6 gap-y-3 text-sm">
+              <dt className="text-muted-foreground">Email</dt>
+              <dd className="flex min-w-0 items-center gap-1.5">
+                <Mail className="size-3.5 shrink-0 text-muted-foreground" />
+                <span className="truncate">{user.email}</span>
+              </dd>
+              {!hideId && (
+                <>
+                  <dt className="text-muted-foreground">User ID</dt>
+                  <dd className="font-mono">#{user.id}</dd>
+                </>
+              )}
+            </dl>
           </div>
-          <div>
-            <span className="block font-semibold text-gray-700">Email:</span>
-            <span className="text-gray-900">{user.email}</span>
-          </div>
-          <div>
-            <span className="block font-semibold text-gray-700">Role:</span>
-            <span
-              className={`px-2 py-1 rounded-full text-xs ${
-                user.role === "admin"
-                  ? "bg-purple-100 text-purple-800"
-                  : "bg-blue-100 text-blue-800"
-              }`}
-            >
-              {user.role}
-            </span>
-          </div>
-        </div>
-        <div className="flex justify-end mt-6">
-          <button
-            onClick={onClose}
-            className="px-3 py-2 border border-gray-300 rounded-md text-gray-700 hover:bg-gray-100 transition-colors text-sm md:text-base"
-          >
+        )}
+        <DialogFooter>
+          <Button variant="outline" onClick={onClose}>
             Close
-          </button>
-        </div>
-      </div>
-    </div>
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   );
 };
 

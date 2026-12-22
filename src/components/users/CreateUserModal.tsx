@@ -1,7 +1,22 @@
+"use client";
+
 import React, { useState } from "react";
-import { PlusCircle } from "lucide-react";
 import axios from "axios";
+import { Loader2 } from "lucide-react";
 import { API_CONFIG } from "@/configs";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { ErrorAlert } from "@/components/feedback/states";
+import { RoleSelect } from "@/components/users/role-select";
 
 interface CreateUserDto {
   name: string;
@@ -17,33 +32,33 @@ interface CreateUserModalProps {
 }
 
 const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const EMPTY: CreateUserDto = {
+  name: "",
+  email: "",
+  password: "",
+  role: "operator",
+};
 
 export const CreateUserModal: React.FC<CreateUserModalProps> = ({
   isOpen,
   onClose,
   onUserCreated,
 }) => {
-  const [formData, setFormData] = useState<CreateUserDto>({
-    name: "",
-    email: "",
-    password: "",
-    role: "operator",
-  });
+  const [formData, setFormData] = useState<CreateUserDto>(EMPTY);
   const [error, setError] = useState<string | null>(null);
   const [checkingEmail, setCheckingEmail] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
 
-  const handleInputChange = (
-    e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>
-  ) => {
+  const authHeaders = () => ({
+    Authorization: `Bearer ${localStorage.getItem("access_token")}`,
+  });
+
+  const handleInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const { name, value } = e.target;
-    setFormData({
-      ...formData,
-      [name]: value,
-    });
-    if (name === "email") setError(null); // reset error on email change
+    setFormData({ ...formData, [name]: value });
+    if (name === "email") setError(null);
   };
 
-  // Async email existence check
   const checkEmailExists = async (email: string) => {
     try {
       setCheckingEmail(true);
@@ -51,32 +66,32 @@ export const CreateUserModal: React.FC<CreateUserModalProps> = ({
         `${API_CONFIG.API_URL}/users/check-email?email=${encodeURIComponent(
           email
         )}`,
-        {
-          headers: {
-            Authorization: `Bearer ${localStorage.getItem("access_token")}`,
-          },
-        }
+        { headers: authHeaders() }
       );
-      setCheckingEmail(false);
       return resp.data.exists;
-    } catch (err) {
-      setCheckingEmail(false);
+    } catch {
       return false; // If error, assume not exists for now
+    } finally {
+      setCheckingEmail(false);
     }
   };
 
-  const handleCreateUser = async () => {
+  const close = () => {
+    setFormData(EMPTY);
+    setError(null);
+    onClose();
+  };
+
+  const handleCreateUser = async (e: React.FormEvent) => {
+    e.preventDefault();
     try {
       setError(null);
-      // Email format check
       if (!emailRegex.test(formData.email)) {
         setError("Please enter a valid email address.");
         return;
       }
-
-      // Email existence check
-      const exists = await checkEmailExists(formData.email);
-      if (exists) {
+      setSubmitting(true);
+      if (await checkEmailExists(formData.email)) {
         setError("This email already exists. Please use a different email.");
         return;
       }
@@ -93,143 +108,117 @@ export const CreateUserModal: React.FC<CreateUserModalProps> = ({
           email: formData.email,
           password: formData.password,
         },
-        {
-          headers: {
-            Authorization: `Bearer ${localStorage.getItem("access_token")}`,
-          },
-        }
+        { headers: authHeaders() }
       );
 
       if (!response.data || !response.data.id) {
         throw new Error("User creation failed - invalid response data");
       }
 
-      let newUser = response.data;
-
       if (formData.role === "admin") {
-        const updateResponse = await axios.post(
-          `${API_CONFIG.API_URL}/users/${newUser.id}/role`,
+        await axios.post(
+          `${API_CONFIG.API_URL}/users/${response.data.id}/role`,
           { role: "admin" },
-          {
-            headers: {
-              Authorization: `Bearer ${localStorage.getItem("access_token")}`,
-            },
-          }
+          { headers: authHeaders() }
         );
-        newUser = updateResponse.data;
-      } else {
-        const userResponse = await axios.get(
-          `${API_CONFIG.API_URL}/users/${newUser.id}`,
-          {
-            headers: {
-              Authorization: `Bearer ${localStorage.getItem("access_token")}`,
-            },
-          }
-        );
-        newUser = userResponse.data;
       }
 
       onUserCreated();
-      onClose();
+      close();
     } catch (err) {
       const errorMessage =
         (err as any)?.response?.data?.message ||
         (err as Error).message ||
         "Failed to create user. Please try again.";
-
       setError(errorMessage);
       console.error("Error creating user:", err);
+    } finally {
+      setSubmitting(false);
     }
   };
 
-  if (!isOpen) return null;
-
   return (
-    <div className="fixed inset-0 bg-gray-600 bg-opacity-50 flex items-center justify-center z-50 p-4">
-      <div className="bg-white rounded-lg shadow-xl p-4 md:p-6 w-full max-w-md max-h-[90vh] overflow-y-auto">
-        <h2 className="text-xl md:text-2xl font-bold mb-4 md:mb-6 text-gray-800">
-          Add New User
-        </h2>
-        <div className="space-y-4">
-          <div>
-            <label className="block text-gray-700 mb-1 md:mb-2 text-sm md:text-base">
-              Username
-            </label>
-            <input
-              type="text"
-              name="name"
-              value={formData.name}
-              onChange={handleInputChange}
-              className="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-teal-500 text-sm md:text-base"
-              required
-            />
+    <Dialog open={isOpen} onOpenChange={(open) => !open && close()}>
+      <DialogContent className="sm:max-w-md">
+        <form onSubmit={handleCreateUser} className="grid gap-5">
+          <DialogHeader>
+            <DialogTitle>Add user</DialogTitle>
+            <DialogDescription>
+              Create an account for a team member. They can change their
+              password later.
+            </DialogDescription>
+          </DialogHeader>
+
+          <div className="grid gap-4">
+            <div className="grid gap-2">
+              <Label htmlFor="new-name">Name</Label>
+              <Input
+                id="new-name"
+                name="name"
+                value={formData.name}
+                onChange={handleInputChange}
+                placeholder="Jane Doe"
+                required
+                autoFocus
+              />
+            </div>
+            <div className="grid gap-2">
+              <Label htmlFor="new-email">Email</Label>
+              <Input
+                id="new-email"
+                type="email"
+                name="email"
+                value={formData.email}
+                onChange={handleInputChange}
+                placeholder="jane@company.com"
+                required
+                onBlur={async (e) => {
+                  if (e.target.value && emailRegex.test(e.target.value)) {
+                    if (await checkEmailExists(e.target.value)) {
+                      setError("This email already exists.");
+                    }
+                  }
+                }}
+              />
+            </div>
+            <div className="grid gap-2">
+              <Label htmlFor="new-password">Password</Label>
+              <Input
+                id="new-password"
+                type="password"
+                name="password"
+                value={formData.password}
+                onChange={handleInputChange}
+                autoComplete="new-password"
+                required
+              />
+            </div>
+            <div className="grid gap-2">
+              <Label htmlFor="new-role">Role</Label>
+              <RoleSelect
+                id="new-role"
+                value={formData.role}
+                onChange={(role) => setFormData({ ...formData, role })}
+              />
+            </div>
+            {error && <ErrorAlert message={error} />}
           </div>
-          <div>
-            <label className="block text-gray-700 mb-1 md:mb-2 text-sm md:text-base">
-              Email
-            </label>
-            <input
-              type="email"
-              name="email"
-              value={formData.email}
-              onChange={handleInputChange}
-              className="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-teal-500 text-sm md:text-base"
-              required
-              onBlur={async (e) => {
-                // Validate format and check existence on blur
-                if (e.target.value && emailRegex.test(e.target.value)) {
-                  const exists = await checkEmailExists(e.target.value);
-                  if (exists) setError("This email already exists.");
-                }
-              }}
-            />
-          </div>
-          <div>
-            <label className="block text-gray-700 mb-1 md:mb-2 text-sm md:text-base">
-              Password
-            </label>
-            <input
-              type="password"
-              name="password"
-              value={formData.password}
-              onChange={handleInputChange}
-              className="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-teal-500 text-sm md:text-base"
-              required
-            />
-          </div>
-          <div>
-            <label className="block text-gray-700 mb-1 md:mb-2 text-sm md:text-base">
-              User Type
-            </label>
-            <select
-              name="role"
-              value={formData.role}
-              onChange={handleInputChange}
-              className="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-teal-500 text-sm md:text-base"
+
+          <DialogFooter>
+            <Button type="button" variant="outline" onClick={close}>
+              Cancel
+            </Button>
+            <Button
+              type="submit"
+              disabled={!!error || checkingEmail || submitting}
             >
-              <option value="admin">Admin</option>
-              <option value="operator">Operator</option>
-            </select>
-          </div>
-          {error && <div className="text-red-600 text-sm mt-2">{error}</div>}
-        </div>
-        <div className="flex justify-end gap-3 mt-6">
-          <button
-            onClick={onClose}
-            className="px-3 py-2 border border-gray-300 rounded-md text-gray-700 hover:bg-gray-100 transition-colors text-sm md:text-base"
-          >
-            Cancel
-          </button>
-          <button
-            onClick={handleCreateUser}
-            disabled={!!error || checkingEmail}
-            className="px-3 py-2 bg-teal-500 rounded-md text-white hover:bg-teal-600 transition-colors text-sm md:text-base"
-          >
-            Create
-          </button>
-        </div>
-      </div>
-    </div>
+              {submitting && <Loader2 className="animate-spin" />}
+              Create user
+            </Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
   );
 };
 export default CreateUserModal;
