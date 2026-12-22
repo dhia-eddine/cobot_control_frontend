@@ -9,6 +9,10 @@ const nextConfig: NextConfig = {
     root: projectRoot,
   },
   outputFileTracingRoot: projectRoot,
+  // Keep the dev-only Next.js badge off the sidebar footer.
+  devIndicators: {
+    position: "bottom-right",
+  },
   async redirects() {
     return [
       {

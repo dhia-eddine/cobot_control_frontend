@@ -3,29 +3,43 @@
 import { useState, useEffect } from "react";
 import { useRouter, useParams } from "next/navigation";
 import Link from "next/link";
-import { ArrowLeft, Save } from "lucide-react";
+import { ArrowLeft, Loader2, Save } from "lucide-react";
 import axios from "axios";
 import { API_CONFIG } from "@/configs";
+import { PageHeader } from "@/components/page-header";
+import { ErrorAlert } from "@/components/feedback/states";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Skeleton } from "@/components/ui/skeleton";
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardFooter,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/card";
+import { Separator } from "@/components/ui/separator";
 
 interface Cobot {
   reference: string;
   ipAddress: string;
 }
 
-// This page should be at: /cobots/[reference]/UpdateCobotIp
+const IP_REGEX = /^(?:[0-9]{1,3}\.){3}[0-9]{1,3}$/;
+
 const UpdateCobotIp = () => {
   const router = useRouter();
-  // Get the reference from the URL, not from search params
   const params = useParams();
-  // If using [...slug] in file name, destructure as: const { slug = [] } = params as { slug?: string[] };
   const { reference } = params as { reference?: string };
+  const decodedRef = reference ? decodeURIComponent(reference) : "";
   const [ipAddress, setIpAddress] = useState("");
   const [loading, setLoading] = useState(false);
   const [fetching, setFetching] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [validation, setValidation] = useState({ ipAddress: true });
 
-  // Fetch existing cobot's IP
   useEffect(() => {
     const fetchCobot = async () => {
       if (!reference) {
@@ -36,18 +50,16 @@ const UpdateCobotIp = () => {
       try {
         const token = localStorage.getItem("access_token");
         if (!token) {
-          router.push("/auth/login");
+          router.push("/signin");
           return;
         }
         const res = await axios.get<Cobot>(
           `${API_CONFIG.API_URL}/cobots/${reference}`,
-          {
-            headers: { Authorization: `Bearer ${token}` },
-          }
+          { headers: { Authorization: `Bearer ${token}` } }
         );
         setIpAddress(res.data.ipAddress);
         setError(null);
-      } catch (err: any) {
+      } catch {
         setError("Failed to fetch cobot details.");
       } finally {
         setFetching(false);
@@ -56,15 +68,12 @@ const UpdateCobotIp = () => {
     fetchCobot();
   }, [reference, router]);
 
-  const validateForm = () => {
-    const validIp = /^(?:[0-9]{1,3}\.){3}[0-9]{1,3}$/.test(ipAddress);
-    setValidation({ ipAddress: validIp });
-    return validIp;
-  };
-
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!validateForm()) return;
+    const validIp = IP_REGEX.test(ipAddress);
+    setValidation({ ipAddress: validIp });
+    if (!validIp) return;
+
     setLoading(true);
     setError(null);
     try {
@@ -74,7 +83,6 @@ const UpdateCobotIp = () => {
         setLoading(false);
         return;
       }
-      // Use POST to match your backend
       await axios.post(
         `${API_CONFIG.API_URL}/cobots/${reference}/ip`,
         { ipAddress },
@@ -87,7 +95,7 @@ const UpdateCobotIp = () => {
         errorMessage = err.response.data.message || errorMessage;
         if (err.response.status === 401) {
           localStorage.removeItem("access_token");
-          router.push("/auth/login");
+          router.push("/signin");
           return;
         }
       }
@@ -97,97 +105,69 @@ const UpdateCobotIp = () => {
     }
   };
 
-  if (fetching) {
-    return (
-      <main className="container mx-auto px-4 py-8 max-w-3xl">
-        <div className="flex justify-center items-center h-64">
-          <div className="animate-spin rounded-full h-12 w-12 border-t-2 border-b-2 border-teal-500"></div>
-        </div>
-      </main>
-    );
-  }
-
   return (
-    <>
-      <main className="container mx-auto px-4 py-8 max-w-3xl">
-        <Link
-          href="/cobots"
-          className="inline-flex items-center text-teal-600 hover:text-teal-800 mb-6 group"
-        >
-          <ArrowLeft
-            size={20}
-            className="mr-2 group-hover:-translate-x-1 transition-transform"
-          />
-          <span>Back to Cobots</span>
+    <div className="mx-auto max-w-2xl">
+      <Button asChild variant="ghost" size="sm" className="-ml-3 mb-2">
+        <Link href="/cobots">
+          <ArrowLeft /> Back to cobots
         </Link>
-        <div className="bg-white rounded-lg shadow-md overflow-hidden border border-gray-200">
-          <div className="p-6 bg-teal-500 text-white">
-            <h1 className="text-2xl font-bold">Update Cobot IP Address</h1>
-            <div className="mt-1 text-sm opacity-80">
-              Reference: <span className="font-mono">{reference}</span>
-            </div>
-          </div>
-          <form onSubmit={handleSubmit} className="p-6 space-y-6">
-            {error && (
-              <div
-                className="bg-red-100 border border-red-400 text-red-700 px-4 py-3 rounded relative"
-                role="alert"
-              >
-                <span className="block sm:inline">{error}</span>
-              </div>
-            )}
-            <div className="space-y-2">
-              <label
-                htmlFor="ipAddress"
-                className="block text-gray-700 font-medium"
-              >
-                IP Address <span className="text-red-500">*</span>
-              </label>
-              <input
-                id="ipAddress"
-                type="text"
-                value={ipAddress}
-                onChange={(e) => setIpAddress(e.target.value)}
-                className={`w-full px-4 py-2 border rounded-lg focus:ring-2 focus:ring-teal-500 focus:border-teal-500 outline-none transition-colors ${
-                  !validation.ipAddress ? "border-red-500" : "border-gray-300"
-                }`}
-                placeholder="e.g., 192.168.1.10"
-              />
+      </Button>
+      <PageHeader
+        title="Edit IP address"
+        description={
+          <>
+            Network settings for{" "}
+            <span className="font-medium text-foreground">{decodedRef}</span>
+          </>
+        }
+      />
+
+      <Card>
+        <form onSubmit={handleSubmit} noValidate>
+          <CardHeader>
+            <CardTitle>Controller address</CardTitle>
+            <CardDescription>
+              Make sure the robot is reachable at the new address before
+              saving.
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-5">
+            {error && <ErrorAlert message={error} />}
+            <div className="max-w-xs space-y-2">
+              <Label htmlFor="ipAddress">IP address</Label>
+              {fetching ? (
+                <Skeleton className="h-9 w-full" />
+              ) : (
+                <Input
+                  id="ipAddress"
+                  value={ipAddress}
+                  onChange={(e) => setIpAddress(e.target.value)}
+                  placeholder="192.168.1.10"
+                  className="font-mono"
+                  aria-invalid={!validation.ipAddress}
+                  autoFocus
+                />
+              )}
               {!validation.ipAddress && (
-                <p className="text-red-500 text-sm mt-1">
-                  Valid IP address is required
+                <p className="text-xs text-destructive">
+                  Enter a valid IPv4 address.
                 </p>
               )}
             </div>
-            <div className="flex justify-end pt-4">
-              <Link
-                href="/cobots"
-                className="px-4 py-2 border border-gray-300 text-gray-700 rounded-lg mr-4 hover:bg-gray-50 transition-colors"
-              >
-                Cancel
-              </Link>
-              <button
-                type="submit"
-                className="px-4 py-2 bg-teal-500 text-white rounded-lg hover:bg-teal-600 transition-colors flex items-center"
-                disabled={loading}
-              >
-                {loading ? (
-                  <>
-                    <div className="animate-spin rounded-full h-4 w-4 border-b-2 border-white mr-2"></div>
-                    Updating...
-                  </>
-                ) : (
-                  <>
-                    <Save size={18} className="mr-2" />
-                    Update IP
-                  </>
-                )}
-              </button>
-            </div>
-          </form>
-        </div>
-      </main>
-    </>
+          </CardContent>
+          <Separator />
+          <CardFooter className="justify-end gap-2 pt-6">
+            <Button asChild variant="outline">
+              <Link href="/cobots">Cancel</Link>
+            </Button>
+            <Button type="submit" disabled={loading || fetching}>
+              {loading ? <Loader2 className="animate-spin" /> : <Save />}
+              {loading ? "Saving…" : "Save changes"}
+            </Button>
+          </CardFooter>
+        </form>
+      </Card>
+    </div>
   );
 };
 

@@ -50,10 +50,10 @@ export default function NumberField({
 
   return (
     <label className="block">
-      {label && <span className="block text-xs font-medium text-gray-600 mb-1">{label}</span>}
+      {label && <span className="block text-xs font-medium text-muted-foreground mb-1.5">{label}</span>}
       <div
-        className={`flex items-center rounded-md border bg-white focus-within:ring-2 focus-within:ring-teal-500/40 ${
-          invalid ? "border-red-400 bg-red-50" : "border-gray-300"
+        className={`flex items-center rounded-md border shadow-sm transition-colors focus-within:ring-1 focus-within:ring-ring ${
+          invalid ? "border-destructive bg-destructive/5" : "border-input bg-transparent"
         }`}
       >
         <input
@@ -71,9 +71,9 @@ export default function NumberField({
           }}
           onBlur={() => setText(format(value))}
         />
-        {unit && <span className="pr-2 text-xs text-gray-400 select-none">{unit}</span>}
+        {unit && <span className="pr-2 text-xs text-muted-foreground/80 select-none">{unit}</span>}
       </div>
-      {hint && <span className="block text-[11px] text-gray-400 mt-0.5">{hint}</span>}
+      {hint && <span className="block text-[11px] text-muted-foreground/80 mt-0.5">{hint}</span>}
     </label>
   );
 }

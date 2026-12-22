@@ -1,8 +1,15 @@
 "use client";
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { useParams } from "next/navigation";
 import Link from "next/link";
 import axios from "axios";
+import { ArrowLeft, Gauge, Network, Route, Sliders } from "lucide-react";
+import cobotImg from "@/lib/images/cobot_img.png";
+import { Button } from "@/components/ui/button";
+import { Badge } from "@/components/ui/badge";
+import { Skeleton } from "@/components/ui/skeleton";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { ErrorAlert } from "@/components/feedback/states";
 
 // Import types
 import { Cobot, Trajectory, KpiSummary } from "./types";
@@ -26,6 +33,23 @@ const CobotDetails = () => {
   const [loading, setLoading] = useState<boolean>(true);
   const [error, setError] = useState<string | null>(null);
   const [isGeneratingKpis, setIsGeneratingKpis] = useState<boolean>(false);
+  // The simulated KPI feed's timer. A ref (not a local variable) so it survives
+  // re-renders and can actually be cleared; before, each start stacked a new timer.
+  const kpiFeedRef = useRef<ReturnType<typeof setInterval> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (kpiFeedRef.current) clearInterval(kpiFeedRef.current);
+    };
+  }, []);
+
+  // Allow deep links such as /cobots/UR-10?tab=kpi
+  useEffect(() => {
+    const tab = new URLSearchParams(window.location.search).get("tab");
+    if (tab === "control" || tab === "kpi" || tab === "trajectories") {
+      setActiveTab(tab);
+    }
+  }, []);
 
   useEffect(() => {
     // Guard clause to avoid API calls with undefined cobotReference
@@ -142,23 +166,22 @@ const CobotDetails = () => {
       );
       setIsGeneratingKpis(false);
 
-      // Close WebSocket connection
-      if (websocket) {
-        websocket.close();
+      if (kpiFeedRef.current) {
+        clearInterval(kpiFeedRef.current);
+        kpiFeedRef.current = null;
       }
     } catch (err) {
       console.error("Error stopping real-time updates:", err);
     }
   };
 
-  let websocket: WebSocket | null = null;
-
   const setupWebSocketConnection = () => {
     // This is a placeholder for actual WebSocket implementation
     // In a real application, you would connect to your WebSocket server
 
     // Mock WebSocket implementation for demonstration
-    const mockWebsocketInterval = setInterval(() => {
+    if (kpiFeedRef.current) return; // already running
+    kpiFeedRef.current = setInterval(() => {
       // Mock KPI updates
       setKpiSummary((prev) => {
         if (!prev) return null;
@@ -172,12 +195,6 @@ const CobotDetails = () => {
         };
       });
     }, 2000);
-
-    // Store the interval ID to clear it later
-    // @ts-ignore - This is just a mock implementation
-    websocket = {
-      close: () => clearInterval(mockWebsocketInterval),
-    };
   };
 
   const handleSelectTask = async (trajectoryId: number, name: string) => {
@@ -207,146 +224,133 @@ const CobotDetails = () => {
 
   if (loading) {
     return (
-      <div className="flex justify-center items-center h-screen">
-        <div className="animate-spin rounded-full h-12 w-12 border-t-2 border-b-2 border-teal-500"></div>
+      <div className="mx-auto max-w-7xl space-y-6">
+        <div className="flex items-center gap-4">
+          <Skeleton className="size-16 rounded-xl" />
+          <div className="space-y-2">
+            <Skeleton className="h-6 w-48" />
+            <Skeleton className="h-4 w-32" />
+          </div>
+        </div>
+        <Skeleton className="h-9 w-80" />
+        <div className="grid gap-4 md:grid-cols-3">
+          <Skeleton className="h-64 md:col-span-2" />
+          <Skeleton className="h-64" />
+        </div>
       </div>
     );
   }
 
   if (error && !cobot) {
     return (
-      <div className="container mx-auto px-4 py-8 max-w-6xl">
-        <div
-          className="bg-red-100 border border-red-400 text-red-700 px-4 py-3 rounded relative"
-          role="alert"
-        >
-          <span className="block sm:inline">{error}</span>
-        </div>
-        <div className="mt-4">
-          <Link
-            href="/cobots"
-            className="text-teal-500 hover:text-teal-700 transition-colors"
-          >
-            Back to Cobots
+      <div className="mx-auto max-w-3xl space-y-4">
+        <ErrorAlert message={error} />
+        <Button asChild variant="outline">
+          <Link href="/cobots">
+            <ArrowLeft /> Back to cobots
           </Link>
-        </div>
+        </Button>
       </div>
     );
   }
 
+  const displayRef = decodeURIComponent(cobotReference);
+
   return (
-    <main className="container mx-auto px-4 py-8 max-w-7xl">
-      <div className="flex flex-col sm:flex-row sm:justify-between sm:items-center gap-4 mb-8 px-4 sm:px-6 md:px-8">
-        <h1 className="text-2xl sm:text-3xl font-bold text-gray-800">
-          {cobotReference} Control
-        </h1>
-        <Link
-          href="/cobots"
-          className="bg-gray-500 hover:bg-gray-600 text-white px-4 py-2 rounded-lg text-sm sm:text-base transition-colors text-center"
-        >
-          Back to Cobots
-        </Link>
+    <div className="mx-auto max-w-7xl">
+      <div className="mb-6 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex items-center gap-4">
+          <div className="flex size-16 shrink-0 items-center justify-center rounded-xl border bg-background shadow-sm">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src={cobotImg.src} alt="" className="size-12 object-contain" />
+          </div>
+          <div className="min-w-0 space-y-1">
+            <div className="flex flex-wrap items-center gap-2">
+              <h1 className="truncate text-2xl font-semibold tracking-tight">
+                {displayRef}
+              </h1>
+              {isGeneratingKpis ? (
+                <Badge variant="success">
+                  <span className="size-1.5 animate-pulse rounded-full bg-success" />
+                  Live
+                </Badge>
+              ) : (
+                <Badge variant="secondary">Idle</Badge>
+              )}
+            </div>
+            {cobot?.ipAddress && (
+              <p className="flex items-center gap-1.5 font-mono text-sm text-muted-foreground">
+                <Network className="size-3.5" />
+                {cobot.ipAddress}
+              </p>
+            )}
+          </div>
+        </div>
+        <Button asChild variant="outline" size="sm">
+          <Link href="/cobots">
+            <ArrowLeft /> All cobots
+          </Link>
+        </Button>
       </div>
 
       {error && (
-        <div
-          className="bg-red-100 border border-red-400 text-red-700 px-4 py-3 rounded relative mb-4"
-          role="alert"
-        >
-          <span className="block sm:inline">{error}</span>
-          <button
-            className="absolute top-0 bottom-0 right-0 px-4 py-3"
-            onClick={() => setError(null)}
-          >
-            <span className="sr-only">Dismiss</span>
-            <svg
-              className="h-6 w-6 text-red-500"
-              xmlns="http://www.w3.org/2000/svg"
-              fill="none"
-              viewBox="0 0 24 24"
-              stroke="currentColor"
-              aria-hidden="true"
-            >
-              <path
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                strokeWidth="2"
-                d="M6 18L18 6M6 6l12 12"
-              />
-            </svg>
-          </button>
-        </div>
-      )}
-
-      <div className="mb-6">
-        <div className="flex space-x-4 border-b border-gray-200">
-          <button
-            onClick={() => setActiveTab("control")}
-            className={`px-4 py-2 ${
-              activeTab === "control"
-                ? "border-b-2 border-teal-500 text-teal-500"
-                : "text-gray-600 hover:text-teal-500"
-            }`}
-          >
-            Control
-          </button>
-          <button
-            onClick={() => setActiveTab("kpi")}
-            className={`px-4 py-2 ${
-              activeTab === "kpi"
-                ? "border-b-2 border-teal-500 text-teal-500"
-                : "text-gray-600 hover:text-teal-500"
-            }`}
-          >
-            KPI Monitoring
-          </button>
-          <button
-            onClick={() => setActiveTab("trajectories")}
-            className={`px-4 py-2 ${
-              activeTab === "trajectories"
-                ? "border-b-2 border-teal-500 text-teal-500"
-                : "text-gray-600 hover:text-teal-500"
-            }`}
-          >
-            Trajectories
-          </button>
-        </div>
-      </div>
-
-      {activeTab === "control" && (
-        <Control
-          cobotReference={cobotReference}
-          trajectories={trajectories}
-          cobot={cobot}
-          kpiSummary={kpiSummary}
-          isGeneratingKpis={isGeneratingKpis}
-          status={status}
-          setStatus={setStatus}
-          startRealTimeUpdates={startRealTimeUpdates}
-          stopRealTimeUpdates={stopRealTimeUpdates}
+        <ErrorAlert
+          message={error}
+          onDismiss={() => setError(null)}
+          className="mb-4"
         />
       )}
 
-      {activeTab === "kpi" && (
-        <KpiMonitoring
-          cobotReference={cobotReference}
-          kpiSummary={kpiSummary}
-          isGeneratingKpis={isGeneratingKpis}
-          startRealTimeUpdates={startRealTimeUpdates}
-          stopRealTimeUpdates={stopRealTimeUpdates}
-          //fetchKpisum={fetchKpisum} // Added the missing prop here
-        />
-      )}
+      <Tabs value={activeTab} onValueChange={setActiveTab}>
+        <TabsList className="h-10">
+          <TabsTrigger value="control" className="px-4">
+            <Sliders /> Control
+          </TabsTrigger>
+          <TabsTrigger value="kpi" className="px-4">
+            <Gauge /> KPI monitoring
+          </TabsTrigger>
+          <TabsTrigger value="trajectories" className="px-4">
+            <Route /> Trajectories
+            <span className="ml-1 rounded-full bg-muted-foreground/15 px-1.5 text-[11px] tabular-nums">
+              {trajectories.length}
+            </span>
+          </TabsTrigger>
+        </TabsList>
 
-      {activeTab === "trajectories" && (
-        <Trajectories
-          cobotReference={cobotReference}
-          trajectories={trajectories}
-          handleSelectTask={handleSelectTask}
-          onDeleteTrajectory={handleDeleteTrajectory}
-        />
-      )}
-    </main>
+        <TabsContent value="control" className="mt-6">
+          <Control
+            cobotReference={cobotReference}
+            trajectories={trajectories}
+            cobot={cobot}
+            kpiSummary={kpiSummary}
+            isGeneratingKpis={isGeneratingKpis}
+            status={status}
+            setStatus={setStatus}
+            startRealTimeUpdates={startRealTimeUpdates}
+            stopRealTimeUpdates={stopRealTimeUpdates}
+          />
+        </TabsContent>
+
+        <TabsContent value="kpi" className="mt-6">
+          <KpiMonitoring
+            cobotReference={cobotReference}
+            kpiSummary={kpiSummary}
+            isGeneratingKpis={isGeneratingKpis}
+            startRealTimeUpdates={startRealTimeUpdates}
+            stopRealTimeUpdates={stopRealTimeUpdates}
+          />
+        </TabsContent>
+
+        <TabsContent value="trajectories" className="mt-6">
+          <Trajectories
+            cobotReference={cobotReference}
+            trajectories={trajectories}
+            handleSelectTask={handleSelectTask}
+            onDeleteTrajectory={handleDeleteTrajectory}
+          />
+        </TabsContent>
+      </Tabs>
+    </div>
   );
 };
 

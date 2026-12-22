@@ -1,23 +1,56 @@
 "use client";
 
-import UsersManagementLayout from "./UsersManagementLayout";
 import { useState, useEffect } from "react";
-import {
-  PlusCircle,
-  Trash2,
-  Edit,
-  Search,
-  Eye,
-  ChevronLeft,
-  ChevronRight,
-} from "lucide-react";
-import axios from "axios";
 import { useRouter } from "next/navigation";
-import "../../globals.css";
+import axios from "axios";
+import {
+  Eye,
+  MoreHorizontal,
+  Pencil,
+  Plus,
+  Search,
+  Trash2,
+  Users,
+} from "lucide-react";
 import CreateUserModal from "@/components/users/CreateUserModal";
 import EditUserModal from "@/components/users/EditUserModal";
 import UserDetailsModal from "@/components/users/UserDetailsModal";
+import { RoleBadge } from "@/components/users/role-badge";
 import { API_CONFIG } from "@/configs";
+import { getInitials } from "@/hooks/use-current-user";
+import { PageHeader } from "@/components/page-header";
+import { PaginationBar } from "@/components/pagination-bar";
+import { EmptyState, ErrorAlert } from "@/components/feedback/states";
+import { Button, buttonVariants } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
+import { Skeleton } from "@/components/ui/skeleton";
+import { Avatar, AvatarFallback } from "@/components/ui/avatar";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 
 interface User {
   id: number;
@@ -37,21 +70,20 @@ interface PaginationResponse {
 const UserManagement = () => {
   const router = useRouter();
   const [users, setUsers] = useState<User[]>([]);
+  const [total, setTotal] = useState<number | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
   const [error, setError] = useState<string | null>(null);
   const [searchTerm, setSearchTerm] = useState<string>("");
   const [createModalOpen, setCreateModalOpen] = useState<boolean>(false);
   const [editModalOpen, setEditModalOpen] = useState<boolean>(false);
+  const [userDetailsModalOpen, setUserDetailsModalOpen] = useState(false);
   const [currentUser, setCurrentUser] = useState<User | null>(null);
-  const [userDetailsModalOpen, setUserDetailsModalOpen] =
-    useState<boolean>(false);
+  const [pendingDelete, setPendingDelete] = useState<User | null>(null);
 
-  // Pagination states
   const [page, setPage] = useState<number>(1);
   const [lastPage, setLastPage] = useState<number>(1);
   const [isMobile, setIsMobile] = useState<boolean>(false);
 
-  // Responsive: Detect mobile device for pagination limit
   useEffect(() => {
     const checkMobile = () => setIsMobile(window.innerWidth <= 640);
     checkMobile();
@@ -62,9 +94,8 @@ const UserManagement = () => {
   const limit = isMobile ? 4 : 8;
 
   useEffect(() => {
-    const token = localStorage.getItem("access_token");
-    if (!token) {
-      router.push("/login");
+    if (!localStorage.getItem("access_token")) {
+      router.push("/signin");
       return;
     }
     fetchUsers();
@@ -84,11 +115,11 @@ const UserManagement = () => {
       );
       setUsers(response.data.data);
       setLastPage(response.data.lastPage);
+      setTotal(response.data.total);
       setError(null);
     } catch (err) {
-      const errorResponse = (err as any)?.response;
-      if (errorResponse?.status === 403) {
-        router.push("/dashboard");
+      if ((err as any)?.response?.status === 403) {
+        router.push("/cobots");
         return;
       }
       setError("Failed to fetch users. Please try again later.");
@@ -101,18 +132,19 @@ const UserManagement = () => {
   };
 
   const handleDeleteUser = async (id: number) => {
-    if (window.confirm("Are you sure you want to delete this user?")) {
-      try {
-        await axios.delete(`${API_CONFIG.API_URL}/users/${id}`, {
-          headers: {
-            Authorization: `Bearer ${localStorage.getItem("access_token")}`,
-          },
-        });
-        setUsers(users.filter((user) => user.id !== id));
-      } catch (err) {
-        setError("Failed to delete user. Please try again.");
-        console.error("Error deleting user:", err);
-      }
+    try {
+      await axios.delete(`${API_CONFIG.API_URL}/users/${id}`, {
+        headers: {
+          Authorization: `Bearer ${localStorage.getItem("access_token")}`,
+        },
+      });
+      setUsers((prev) => prev.filter((user) => user.id !== id));
+      setTotal((t) => (t !== null ? t - 1 : t));
+    } catch (err) {
+      setError("Failed to delete user. Please try again.");
+      console.error("Error deleting user:", err);
+    } finally {
+      setPendingDelete(null);
     }
   };
 
@@ -126,265 +158,211 @@ const UserManagement = () => {
     setUserDetailsModalOpen(true);
   };
 
-  const resetForm = () => {
-    setCurrentUser(null);
-  };
-
-  // For current page's serial number calculation
-  const getSerialNumber = (index: number) => (page - 1) * limit + index + 1;
-
-  // Local filtering for search (if you want server-side search, adjust fetch logic)
+  // Local filtering of the current page
   const filteredUsers = users.filter(
     (user) =>
       user.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
       user.email.toLowerCase().includes(searchTerm.toLowerCase())
   );
 
-  const handlePrev = () => setPage((prev) => Math.max(1, prev - 1));
-  const handleNext = () => setPage((prev) => Math.min(lastPage, prev + 1));
-  const handleGoToPage = (p: number) => setPage(p);
-
-  // Pagination buttons logic: show at most 5 page buttons, centered on current
-  const getPageNumbers = (): number[] => {
-    const totalNumbers = 5;
-    let start = Math.max(1, page - 2);
-    let end = Math.min(lastPage, start + totalNumbers - 1);
-    if (end - start < totalNumbers - 1) {
-      start = Math.max(1, end - totalNumbers + 1);
-    }
-    const arr = [];
-    for (let i = start; i <= end; i++) arr.push(i);
-    return arr;
-  };
-
   return (
-    <UsersManagementLayout>
-      <div className="py-4 md:py-8 px-4 md:px-6">
-        <div className="flex flex-col md:flex-row justify-between items-start md:items-center mb-6 md:mb-8 gap-4">
-          <h1 className="text-2xl md:text-3xl font-bold text-gray-800">
-            Users Management
-          </h1>
-          <button
-            onClick={() => setCreateModalOpen(true)}
-            className="bg-teal-500 hover:bg-teal-600 text-white px-3 py-2 md:px-4 md:py-2 rounded-lg flex items-center gap-2 transition-colors text-sm md:text-base w-full md:w-auto justify-center"
-          >
-            <PlusCircle size={18} />
-            <span>Add User</span>
-          </button>
-        </div>
+    <div className="mx-auto max-w-6xl">
+      <PageHeader
+        title="Users"
+        description={
+          total !== null
+            ? `${total} account${total === 1 ? "" : "s"} with access to Cobot Control.`
+            : "Manage who can access Cobot Control."
+        }
+        actions={
+          <Button onClick={() => setCreateModalOpen(true)}>
+            <Plus /> Add user
+          </Button>
+        }
+      />
 
-        {error && (
-          <div
-            className="bg-red-100 border border-red-400 text-red-700 px-4 py-3 rounded relative mb-6"
-            role="alert"
-          >
-            <span className="block sm:inline">{error}</span>
-            <button
-              className="absolute top-0 bottom-0 right-0 px-4 py-3"
-              onClick={() => setError(null)}
-            >
-              <span className="text-red-500">×</span>
-            </button>
-          </div>
-        )}
+      {error && (
+        <ErrorAlert
+          message={error}
+          onDismiss={() => setError(null)}
+          className="mb-6"
+        />
+      )}
 
-        <div className="mb-6">
-          <div className="relative">
-            <input
-              type="text"
-              placeholder="Search user"
+      <Card className="overflow-hidden">
+        <div className="flex items-center gap-3 border-b p-4">
+          <div className="relative w-full max-w-sm">
+            <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+            <Input
+              type="search"
+              placeholder="Search by name or email…"
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
-              className="w-full px-4 py-2 md:py-3 pl-10 md:pl-12 rounded-lg bg-gray-100 border border-gray-300 focus:outline-none focus:ring-2 focus:ring-teal-500 focus:border-transparent text-sm md:text-base"
-            />
-            <Search
-              className="absolute left-3 top-2.5 md:top-3.5 text-gray-400"
-              size={18}
+              className="pl-9"
             />
           </div>
         </div>
 
         {loading ? (
-          <div className="flex justify-center items-center h-64">
-            <div className="animate-spin rounded-full h-10 w-10 border-t-2 border-b-2 border-teal-500"></div>
-          </div>
-        ) : (
-          <div className="bg-white rounded-lg shadow overflow-hidden">
-            <div className="overflow-x-auto">
-              <table className="min-w-full divide-y divide-gray-200">
-                <thead className="bg-gray-50">
-                  <tr>
-                    <th
-                      className="px-3 md:px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider"
-                      style={{ width: 48 }}
-                    >
-                      #
-                    </th>
-                    <th className="px-3 md:px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
-                      Username
-                    </th>
-                    <th className="px-3 md:px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider hidden md:table-cell">
-                      Email
-                    </th>
-                    <th className="px-3 md:px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
-                      Role
-                    </th>
-                    <th className="px-3 md:px-6 py-3 text-center text-xs font-medium text-gray-500 uppercase tracking-wider">
-                      Actions
-                    </th>
-                  </tr>
-                </thead>
-                <tbody className="bg-white divide-y divide-gray-200">
-                  {filteredUsers.map((user, idx) => (
-                    <tr key={user.id} className="hover:bg-gray-50">
-                      <td className="px-3 md:px-6 py-3 md:py-4 whitespace-nowrap text-xs md:text-sm text-gray-900 font-semibold">
-                        {getSerialNumber(idx)}
-                      </td>
-                      <td
-                        className="px-3 md:px-6 py-3 md:py-4 whitespace-nowrap text-xs md:text-sm font-medium text-gray-900 cursor-pointer hover:underline"
-                        onClick={() => openUserDetailsModal(user)}
-                        title="View details"
-                        style={{ minWidth: 100 }}
-                      >
-                        {user.name}
-                      </td>
-                      <td className="px-3 md:px-6 py-3 md:py-4 whitespace-nowrap text-xs md:text-sm text-gray-500 hidden md:table-cell">
-                        {user.email}
-                      </td>
-                      <td className="px-3 md:px-6 py-3 md:py-4 whitespace-nowrap text-xs md:text-sm text-gray-500 capitalize">
-                        <span
-                          className={`px-2 py-1 rounded-full text-xs ${
-                            user.role === "admin"
-                              ? "bg-purple-100 text-purple-800"
-                              : "bg-blue-100 text-blue-800"
-                          }`}
-                        >
-                          {user.role}
-                        </span>
-                      </td>
-                      <td className="px-3 md:px-6 py-3 md:py-4 whitespace-nowrap text-xs md:text-sm font-medium text-center">
-                        <div className="flex flex-col md:flex-row items-center gap-2 justify-center">
-                          <button
-                            onClick={() => openUserDetailsModal(user)}
-                            className="bg-gray-200 hover:bg-gray-300 text-gray-700 px-2 py-1 md:px-3 md:py-1.5 rounded flex items-center justify-center gap-1 transition-colors w-full md:w-auto text-xs"
-                            title="View details"
-                          >
-                            <Eye size={14} />
-                            <span className="hidden sm:inline">View</span>
-                          </button>
-                          <button
-                            onClick={() => openEditModal(user)}
-                            className="bg-green-500 hover:bg-green-600 text-white px-2 py-1 md:px-3 md:py-1.5 rounded flex items-center justify-center gap-1 transition-colors w-full md:w-auto text-xs"
-                          >
-                            <Edit size={14} />
-                            <span className="hidden sm:inline">Edit</span>
-                          </button>
-                          <button
-                            onClick={() => handleDeleteUser(user.id)}
-                            className="bg-red-500 hover:bg-red-600 text-white px-2 py-1 md:px-3 md:py-1.5 rounded flex items-center justify-center gap-1 transition-colors w-full md:w-auto text-xs"
-                          >
-                            <Trash2 size={14} />
-                            <span className="hidden sm:inline">Delete</span>
-                          </button>
-                        </div>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-
-              {filteredUsers.length === 0 && (
-                <div className="flex flex-col items-center justify-center py-10 bg-gray-50">
-                  <p className="text-gray-500 mb-4 text-sm md:text-base">
-                    No users found
-                  </p>
-                  <button
-                    onClick={() => setCreateModalOpen(true)}
-                    className="bg-teal-500 hover:bg-teal-600 text-white px-3 py-2 rounded-lg flex items-center gap-2 transition-colors text-sm"
-                  >
-                    <PlusCircle size={16} />
-                    <span>Add User</span>
-                  </button>
+          <div className="divide-y">
+            {Array.from({ length: 5 }).map((_, i) => (
+              <div key={i} className="flex items-center gap-3 px-4 py-3">
+                <Skeleton className="size-8 rounded-full" />
+                <div className="flex-1 space-y-1.5">
+                  <Skeleton className="h-3.5 w-40" />
+                  <Skeleton className="h-3 w-56" />
                 </div>
-              )}
-            </div>
+                <Skeleton className="h-5 w-16" />
+              </div>
+            ))}
           </div>
-        )}
-
-        {/* Pagination */}
-        {lastPage > 1 && (
-          <div className="flex justify-center mt-8 mb-4">
-            <nav className="inline-flex items-center space-x-2">
-              <button
-                onClick={handlePrev}
-                disabled={page === 1}
-                aria-label="Previous"
-                className={`px-3 py-1 rounded-md border ${
-                  page === 1
-                    ? "bg-gray-200 text-gray-400 cursor-not-allowed"
-                    : "bg-white hover:bg-gray-100 text-gray-700"
-                }`}
-              >
-                <ChevronLeft size={18} />
-              </button>
-              {getPageNumbers().map((p) => (
-                <button
-                  key={p}
-                  onClick={() => handleGoToPage(p)}
-                  className={`px-3 py-1 rounded-md border ${
-                    p === page
-                      ? "bg-teal-500 text-white"
-                      : "bg-white hover:bg-gray-100 text-gray-700"
-                  }`}
-                >
-                  {p}
-                </button>
+        ) : filteredUsers.length === 0 ? (
+          <EmptyState
+            className="m-4 border-0"
+            icon={<Users />}
+            title={searchTerm ? "No matching users" : "No users yet"}
+            description={
+              searchTerm
+                ? `Nothing on this page matches “${searchTerm}”.`
+                : "Invite your first operator or administrator."
+            }
+            action={
+              !searchTerm && (
+                <Button onClick={() => setCreateModalOpen(true)}>
+                  <Plus /> Add user
+                </Button>
+              )
+            }
+          />
+        ) : (
+          <Table>
+            <TableHeader>
+              <TableRow className="hover:bg-transparent">
+                <TableHead className="pl-4">User</TableHead>
+                <TableHead className="hidden md:table-cell">Email</TableHead>
+                <TableHead>Role</TableHead>
+                <TableHead className="w-12 pr-4">
+                  <span className="sr-only">Actions</span>
+                </TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {filteredUsers.map((user) => (
+                <TableRow key={user.id}>
+                  <TableCell className="pl-4">
+                    <button
+                      className="flex items-center gap-3 text-left"
+                      onClick={() => openUserDetailsModal(user)}
+                    >
+                      <Avatar>
+                        <AvatarFallback className="bg-primary/10 text-primary">
+                          {getInitials(user.name, user.email)}
+                        </AvatarFallback>
+                      </Avatar>
+                      <span className="min-w-0">
+                        <span className="block truncate font-medium hover:underline">
+                          {user.name}
+                        </span>
+                        <span className="block truncate text-xs text-muted-foreground md:hidden">
+                          {user.email}
+                        </span>
+                      </span>
+                    </button>
+                  </TableCell>
+                  <TableCell className="hidden text-muted-foreground md:table-cell">
+                    {user.email}
+                  </TableCell>
+                  <TableCell>
+                    <RoleBadge role={user.role} />
+                  </TableCell>
+                  <TableCell className="pr-4 text-right">
+                    <DropdownMenu>
+                      <DropdownMenuTrigger asChild>
+                        <Button
+                          variant="ghost"
+                          size="icon-sm"
+                          aria-label={`Actions for ${user.name}`}
+                        >
+                          <MoreHorizontal />
+                        </Button>
+                      </DropdownMenuTrigger>
+                      <DropdownMenuContent align="end">
+                        <DropdownMenuItem
+                          onSelect={() => openUserDetailsModal(user)}
+                        >
+                          <Eye /> View details
+                        </DropdownMenuItem>
+                        <DropdownMenuItem onSelect={() => openEditModal(user)}>
+                          <Pencil /> Edit
+                        </DropdownMenuItem>
+                        <DropdownMenuSeparator />
+                        <DropdownMenuItem
+                          variant="destructive"
+                          onSelect={() => setPendingDelete(user)}
+                        >
+                          <Trash2 /> Delete
+                        </DropdownMenuItem>
+                      </DropdownMenuContent>
+                    </DropdownMenu>
+                  </TableCell>
+                </TableRow>
               ))}
-              <button
-                onClick={handleNext}
-                disabled={page === lastPage}
-                aria-label="Next"
-                className={`px-3 py-1 rounded-md border ${
-                  page === lastPage
-                    ? "bg-gray-200 text-gray-400 cursor-not-allowed"
-                    : "bg-white hover:bg-gray-100 text-gray-700"
-                }`}
-              >
-                <ChevronRight size={18} />
-              </button>
-            </nav>
-          </div>
+            </TableBody>
+          </Table>
         )}
+      </Card>
 
-        <CreateUserModal
-          isOpen={createModalOpen}
-          onClose={() => {
-            setCreateModalOpen(false);
-            resetForm();
-          }}
-          onUserCreated={fetchUsers}
-        />
+      <PaginationBar page={page} lastPage={lastPage} onPageChange={setPage} />
 
-        <EditUserModal
-          isOpen={editModalOpen}
-          onClose={() => {
-            setEditModalOpen(false);
-            resetForm();
-          }}
-          currentUser={currentUser}
-          onUserUpdated={fetchUsers}
-        />
+      <CreateUserModal
+        isOpen={createModalOpen}
+        onClose={() => setCreateModalOpen(false)}
+        onUserCreated={fetchUsers}
+      />
 
-        <UserDetailsModal
-          isOpen={userDetailsModalOpen}
-          onClose={() => {
-            setUserDetailsModalOpen(false);
-            resetForm();
-          }}
-          user={currentUser}
-        />
-      </div>
-    </UsersManagementLayout>
+      <EditUserModal
+        isOpen={editModalOpen}
+        onClose={() => {
+          setEditModalOpen(false);
+          setCurrentUser(null);
+        }}
+        currentUser={currentUser}
+        onUserUpdated={fetchUsers}
+      />
+
+      <UserDetailsModal
+        isOpen={userDetailsModalOpen}
+        onClose={() => {
+          setUserDetailsModalOpen(false);
+          setCurrentUser(null);
+        }}
+        user={currentUser}
+      />
+
+      <AlertDialog
+        open={pendingDelete !== null}
+        onOpenChange={(open) => !open && setPendingDelete(null)}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Delete {pendingDelete?.name}?</AlertDialogTitle>
+            <AlertDialogDescription>
+              {pendingDelete?.email} will lose access immediately. This action
+              cannot be undone.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              className={buttonVariants({ variant: "destructive" })}
+              onClick={() => pendingDelete && handleDeleteUser(pendingDelete.id)}
+            >
+              Delete user
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+    </div>
   );
 };
 

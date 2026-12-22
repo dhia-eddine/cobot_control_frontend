@@ -1,9 +1,37 @@
 "use client";
 import Link from "next/link";
 import axios from "axios";
-import { Plus, Trash2, List } from "lucide-react";
+import { Loader2, Plus, Route, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { API_CONFIG } from "@/configs";
+import { Button, buttonVariants } from "@/components/ui/button";
+import { Badge } from "@/components/ui/badge";
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/card";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
+import { EmptyState, ErrorAlert } from "@/components/feedback/states";
 
 interface TrajectoryPoint {
   x: number;
@@ -29,14 +57,21 @@ interface TrajectoriesProps {
   onDeleteTrajectory: (id: number) => void;
 }
 
+const formatDate = (d?: Date) =>
+  d
+    ? new Date(d).toLocaleString(undefined, {
+        dateStyle: "medium",
+        timeStyle: "short",
+      })
+    : "—";
+
 const Trajectories = ({
   cobotReference,
   trajectories,
-  handleSelectTask,
   onDeleteTrajectory,
 }: TrajectoriesProps) => {
   const [deletingId, setDeletingId] = useState<number | null>(null);
-  const [showConfirm, setShowConfirm] = useState<number | null>(null);
+  const [pending, setPending] = useState<Trajectory | null>(null);
   const [deleteError, setDeleteError] = useState<string | null>(null);
 
   const handleDeleteTrajectory = async (id: number) => {
@@ -51,148 +86,134 @@ const Trajectories = ({
           },
         }
       );
-      setShowConfirm(null);
       onDeleteTrajectory(id);
     } catch (err) {
       setDeleteError("Failed to delete trajectory. Please try again.");
       console.error("Error deleting trajectory:", err);
     } finally {
       setDeletingId(null);
+      setPending(null);
     }
   };
 
-  return (
-    <div className="grid grid-cols-1 gap-6">
-      <div className="bg-white rounded-lg shadow-md overflow-hidden border border-gray-200">
-        <div className="p-4 bg-gray-50 border-b border-gray-200 flex justify-between items-center">
-          <h3 className="text-lg font-semibold text-gray-800">
-            Available Trajectories
-          </h3>
-          <Link
-            href={`/cobots/${cobotReference}/trajectories/create`}
-            className="bg-teal-500 hover:bg-teal-600 text-white px-3 py-1 rounded-lg flex items-center gap-1 text-sm transition-colors"
-          >
-            <Plus size={16} />
-            <span>New Trajectory</span>
-          </Link>
-        </div>
-        <div className="p-4">
-          {trajectories.length > 0 ? (
-            <div className="overflow-x-auto">
-              <table className="min-w-full divide-y divide-gray-200">
-                <thead className="bg-gray-50">
-                  <tr>
-                    <th
-                      scope="col"
-                      className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider"
-                    >
-                      Name
-                    </th>
-                    <th
-                      scope="col"
-                      className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider"
-                    >
-                      Points
-                    </th>
-                    <th
-                      scope="col"
-                      className="px-6 py-3 text-right text-xs font-medium text-gray-500 uppercase tracking-wider"
-                    >
-                      Actions
-                    </th>
-                  </tr>
-                </thead>
-                <tbody className="bg-white divide-y divide-gray-200">
-                  {trajectories.map((trajectory) => (
-                    <tr key={trajectory.id} className="hover:bg-gray-50">
-                      <td className="px-6 py-4 whitespace-nowrap">
-                        <div className="text-sm font-medium text-gray-900">
-                          {trajectory.name}
-                        </div>
-                      </td>
+  const createHref = `/cobots/${cobotReference}/trajectories/create`;
 
-                      <td className="px-6 py-4 whitespace-nowrap">
-                        <div className="text-sm text-gray-500">
-                          {trajectory.configuration
-                            ? trajectory.configuration.length
-                            : 0}{" "}
-                          points
-                        </div>
-                      </td>
-                      <td className="px-6 py-4 whitespace-nowrap text-right text-sm font-medium">
-                        <div className="flex justify-end space-x-2">
-                          {showConfirm === trajectory.id ? (
-                            <div className="flex items-center space-x-2">
-                              <span className="text-sm text-gray-700">
-                                Confirm?
-                              </span>
-                              <button
-                                onClick={() =>
-                                  handleDeleteTrajectory(trajectory.id)
-                                }
-                                disabled={deletingId === trajectory.id}
-                                className={`px-2 py-1 rounded text-white bg-red-600 hover:bg-red-700 transition-colors text-xs font-semibold ${
-                                  deletingId === trajectory.id
-                                    ? "opacity-50 cursor-not-allowed"
-                                    : ""
-                                }`}
-                              >
-                                {deletingId === trajectory.id
-                                  ? "Deleting..."
-                                  : "Yes, Delete"}
-                              </button>
-                              <button
-                                onClick={() => setShowConfirm(null)}
-                                disabled={deletingId === trajectory.id}
-                                className="px-2 py-1 rounded text-gray-600 bg-gray-200 hover:bg-gray-300 transition-colors text-xs font-semibold"
-                              >
-                                Cancel
-                              </button>
-                            </div>
-                          ) : (
-                            <button
-                              onClick={() => setShowConfirm(trajectory.id)}
-                              className="text-red-600 hover:text-red-900 bg-red-50 hover:bg-red-100 px-2 py-1 rounded flex items-center text-xs"
-                            >
-                              <Trash2 size={14} className="mr-1" />
-                              Delete
-                            </button>
-                          )}
-                        </div>
-                        {deleteError && deletingId === trajectory.id && (
-                          <div className="mt-2 text-xs text-red-500">
-                            {deleteError}
-                          </div>
-                        )}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          ) : (
-            <div className="text-center py-12 bg-gray-50 rounded">
-              <div className="inline-flex items-center justify-center w-16 h-16 rounded-full bg-gray-100 mb-4">
-                <List size={24} className="text-gray-400" />
-              </div>
-              <h3 className="text-lg font-medium text-gray-900 mb-2">
-                No trajectories found
-              </h3>
-              <p className="text-gray-500 mb-6">
-                Get started by creating your first trajectory
-              </p>
-              <Link
-                href={`/cobots/${cobotReference}/trajectories/create`}
-                className="bg-teal-500 hover:bg-teal-600 text-white px-4 py-2 rounded-lg inline-flex items-center transition-colors"
-              >
-                <Plus size={18} className="mr-2" />
-                Create Trajectory
-              </Link>
-            </div>
-          )}
+  return (
+    <Card>
+      <CardHeader className="flex-row items-center justify-between space-y-0">
+        <div className="space-y-1">
+          <CardTitle>Trajectories</CardTitle>
+          <CardDescription>
+            Saved waypoint sequences this cobot can execute.
+          </CardDescription>
         </div>
-      </div>
-    </div>
+        <Button asChild size="sm">
+          <Link href={createHref}>
+            <Plus /> New trajectory
+          </Link>
+        </Button>
+      </CardHeader>
+      <CardContent>
+        {deleteError && (
+          <ErrorAlert
+            message={deleteError}
+            onDismiss={() => setDeleteError(null)}
+            className="mb-4"
+          />
+        )}
+        {trajectories.length > 0 ? (
+          <div className="rounded-lg border">
+            <Table>
+              <TableHeader>
+                <TableRow className="hover:bg-transparent">
+                  <TableHead className="pl-4">Name</TableHead>
+                  <TableHead>Waypoints</TableHead>
+                  <TableHead className="hidden md:table-cell">
+                    Last updated
+                  </TableHead>
+                  <TableHead className="w-12 pr-4 text-right">
+                    <span className="sr-only">Actions</span>
+                  </TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {trajectories.map((trajectory) => (
+                  <TableRow key={trajectory.id}>
+                    <TableCell className="pl-4 font-medium">
+                      <span className="flex items-center gap-2">
+                        <Route className="size-4 text-muted-foreground" />
+                        {trajectory.name}
+                      </span>
+                    </TableCell>
+                    <TableCell>
+                      <Badge variant="secondary" className="tabular-nums">
+                        {trajectory.configuration?.length ?? 0} points
+                      </Badge>
+                    </TableCell>
+                    <TableCell className="hidden text-muted-foreground md:table-cell">
+                      {formatDate(trajectory.updatedAt)}
+                    </TableCell>
+                    <TableCell className="pr-4 text-right">
+                      <Button
+                        variant="ghost"
+                        size="icon-sm"
+                        className="text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
+                        onClick={() => setPending(trajectory)}
+                        disabled={deletingId === trajectory.id}
+                        aria-label={`Delete ${trajectory.name}`}
+                      >
+                        {deletingId === trajectory.id ? (
+                          <Loader2 className="animate-spin" />
+                        ) : (
+                          <Trash2 />
+                        )}
+                      </Button>
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          </div>
+        ) : (
+          <EmptyState
+            icon={<Route />}
+            title="No trajectories yet"
+            description="Create a trajectory from waypoints or a pattern, then run it from the Control tab."
+            action={
+              <Button asChild>
+                <Link href={createHref}>
+                  <Plus /> Create trajectory
+                </Link>
+              </Button>
+            }
+          />
+        )}
+      </CardContent>
+
+      <AlertDialog
+        open={pending !== null}
+        onOpenChange={(open) => !open && setPending(null)}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Delete “{pending?.name}”?</AlertDialogTitle>
+            <AlertDialogDescription>
+              The trajectory and its {pending?.configuration?.length ?? 0}{" "}
+              waypoints will be permanently removed.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              className={buttonVariants({ variant: "destructive" })}
+              onClick={() => pending && handleDeleteTrajectory(pending.id)}
+            >
+              Delete trajectory
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+    </Card>
   );
 };
 

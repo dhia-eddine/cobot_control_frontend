@@ -15,6 +15,17 @@ import {
   Bar,
   Line,
 } from "recharts";
+import { FileDown } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 
 // Props for the Report componen
 interface ReportProps {
@@ -261,44 +272,38 @@ const Report: React.FC<ReportProps> = ({
   const sortedEfficiencyData = sortByDate(efficiencyData);
   const sortedAvgGluePerPieceData = sortByDate(avgGluePerPieceData);
 
-  if (!open) return null;
-
   return (
-    <div className="fixed inset-0 flex items-center justify-center z-50 bg-black bg-opacity-40">
-      <div className="bg-white rounded-lg shadow-lg w-full max-w-5xl p-2 sm:p-6 relative overflow-y-auto max-h-[95vh]">
-        <button
-          className="absolute top-3 right-3 text-gray-500 hover:text-gray-700 text-2xl"
-          onClick={onClose}
-          title="Close"
-        >
-          &times;
-        </button>
-        <h2 className="text-xl font-semibold mb-4">Download KPI Report</h2>
-        <div className="flex flex-col gap-3 sm:flex-row sm:space-x-4 mb-4">
-          <div>
-            <label className="block text-sm mb-1">Start Date:</label>
-            <input
+    <Dialog open={open} onOpenChange={(o) => !o && onClose()}>
+      <DialogContent className="max-h-[95vh] max-w-5xl">
+        <DialogHeader>
+          <DialogTitle>Export KPI report</DialogTitle>
+          <DialogDescription>
+            Pick a date range for {cobotReference}, then download the report
+            as a PDF.
+          </DialogDescription>
+        </DialogHeader>
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
+          <div className="grid gap-2">
+            <Label htmlFor="report-start">Start date</Label>
+            <Input
+              id="report-start"
               type="date"
               value={startDate}
               onChange={(e) => onDateChange(e.target.value, endDate)}
-              className="border rounded px-2 py-1 w-full"
             />
           </div>
-          <div>
-            <label className="block text-sm mb-1">End Date:</label>
-            <input
+          <div className="grid gap-2">
+            <Label htmlFor="report-end">End date</Label>
+            <Input
+              id="report-end"
               type="date"
               value={endDate}
               onChange={(e) => onDateChange(startDate, e.target.value)}
-              className="border rounded px-2 py-1 w-full"
             />
           </div>
-          <button
-            onClick={handleDownloadPdf}
-            className="bg-blue-500 text-white px-4 py-2 rounded hover:bg-blue-600 ml-auto w-full sm:w-auto mt-2 sm:mt-0"
-          >
-            Download PDF
-          </button>
+          <Button onClick={handleDownloadPdf} className="sm:ml-auto">
+            <FileDown /> Download PDF
+          </Button>
         </div>
         {/* Chart area - responsive and grid for 4 charts, for both UI and PDF */}
         <div
@@ -310,8 +315,8 @@ const Report: React.FC<ReportProps> = ({
             padding: 8,
           }}
         >
-          <div className="flex flex-col items-center bg-gray-50 p-4 rounded shadow min-w-[220px] w-full">
-            <div className="font-medium text-gray-700 mb-2">
+          <div className="flex flex-col items-center rounded-lg border bg-white p-4 min-w-[220px] w-full">
+            <div className="mb-2 text-sm font-medium">
               Operation Time by Day
             </div>
             <div style={{ width: "100%", minHeight: 200, height: 220 }}>
@@ -342,8 +347,8 @@ const Report: React.FC<ReportProps> = ({
               </ResponsiveContainer>
             </div>
           </div>
-          <div className="flex flex-col items-center bg-gray-50 p-4 rounded shadow min-w-[220px] w-full">
-            <div className="font-medium text-gray-700 mb-2">
+          <div className="flex flex-col items-center rounded-lg border bg-white p-4 min-w-[220px] w-full">
+            <div className="mb-2 text-sm font-medium">
               Glue Usage by Day
             </div>
             <div style={{ width: "100%", minHeight: 200, height: 220 }}>
@@ -370,8 +375,8 @@ const Report: React.FC<ReportProps> = ({
               </ResponsiveContainer>
             </div>
           </div>
-          <div className="flex flex-col items-center bg-gray-50 p-4 rounded shadow min-w-[220px] w-full">
-            <div className="font-medium text-gray-700 mb-2">
+          <div className="flex flex-col items-center rounded-lg border bg-white p-4 min-w-[220px] w-full">
+            <div className="mb-2 text-sm font-medium">
               Efficiency Metrics
             </div>
             <div style={{ width: "100%", minHeight: 200, height: 220 }}>
@@ -404,8 +409,8 @@ const Report: React.FC<ReportProps> = ({
               </ResponsiveContainer>
             </div>
           </div>
-          <div className="flex flex-col items-center bg-gray-50 p-4 rounded shadow min-w-[220px] w-full">
-            <div className="font-medium text-gray-700 mb-2">
+          <div className="flex flex-col items-center rounded-lg border bg-white p-4 min-w-[220px] w-full">
+            <div className="mb-2 text-sm font-medium">
               Avg Glue Used per Piece (L)
             </div>
             <div style={{ width: "100%", minHeight: 200, height: 220 }}>
@@ -441,8 +446,8 @@ const Report: React.FC<ReportProps> = ({
             </div>
           </div>
         </div>
-      </div>
-    </div>
+      </DialogContent>
+    </Dialog>
   );
 };
 

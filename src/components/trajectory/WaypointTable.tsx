@@ -31,18 +31,18 @@ export default function WaypointTable({ points, editable, onChange, errorIndexes
   const remove = (i: number) => update(points.filter((_, k) => k !== i));
 
   if (points.length === 0) {
-    return <p className="text-sm text-gray-500 italic py-6 text-center">No waypoints yet</p>;
+    return <p className="text-sm text-muted-foreground italic py-6 text-center">No waypoints yet</p>;
   }
 
   return (
-    <div className="max-h-80 overflow-auto rounded-lg border border-gray-200">
+    <div className="max-h-80 overflow-auto rounded-lg border border-border">
       <table className="w-full text-sm">
-        <thead className="sticky top-0 bg-gray-50 text-xs text-gray-500 z-10">
+        <thead className="sticky top-0 bg-muted/50 text-xs text-muted-foreground z-10">
           <tr>
             <th className="px-2 py-2 text-left w-10">#</th>
             {AXES.map((a) => (
               <th key={a} className="px-2 py-2 text-left">
-                {a.toUpperCase()} <span className="font-normal text-gray-400">mm</span>
+                {a.toUpperCase()} <span className="font-normal text-muted-foreground/80">mm</span>
               </th>
             ))}
             {editable && <th className="px-2 py-2 text-right">Actions</th>}
@@ -52,7 +52,7 @@ export default function WaypointTable({ points, editable, onChange, errorIndexes
           {points.map((p, i) => {
             const bad = errorIndexes?.has(i);
             return (
-              <tr key={i} className={`border-t border-gray-100 ${bad ? "bg-red-50" : i % 2 ? "bg-gray-50/40" : ""}`}>
+              <tr key={i} className={`border-t border-border ${bad ? "bg-red-50" : i % 2 ? "bg-muted/30" : ""}`}>
                 <td className="px-2 py-1">
                   <span
                     className={`inline-flex h-6 w-6 items-center justify-center rounded-full text-xs font-semibold ${
@@ -60,7 +60,7 @@ export default function WaypointTable({ points, editable, onChange, errorIndexes
                         ? "bg-red-100 text-red-700"
                         : i === points.length - 1
                         ? "bg-green-100 text-green-700"
-                        : "bg-gray-100 text-gray-600"
+                        : "bg-muted text-muted-foreground"
                     }`}
                     title={i === 0 ? "Start" : i === points.length - 1 ? "End" : undefined}
                   >
@@ -85,7 +85,7 @@ export default function WaypointTable({ points, editable, onChange, errorIndexes
                 ))}
                 {editable && (
                   <td className="px-2 py-1">
-                    <div className="flex justify-end gap-0.5 text-gray-500">
+                    <div className="flex justify-end gap-0.5 text-muted-foreground">
                       <IconButton label="Move up" onClick={() => move(i, -1)} disabled={i === 0}>
                         <ArrowUp size={15} />
                       </IconButton>
@@ -131,7 +131,7 @@ function IconButton({
       onClick={onClick}
       disabled={disabled}
       className={`rounded p-1.5 transition-colors disabled:opacity-30 disabled:cursor-not-allowed ${
-        danger ? "hover:bg-red-50 hover:text-red-600" : "hover:bg-gray-100 hover:text-gray-800"
+        danger ? "hover:bg-red-50 hover:text-red-600" : "hover:bg-accent hover:text-foreground"
       }`}
     >
       {children}

@@ -1,6 +1,22 @@
+"use client";
+
 import React, { useState, useEffect } from "react";
 import axios from "axios";
+import { Loader2 } from "lucide-react";
 import { API_CONFIG } from "@/configs";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { ErrorAlert } from "@/components/feedback/states";
+import { RoleSelect } from "@/components/users/role-select";
 
 interface User {
   id: number;
@@ -36,6 +52,7 @@ export const EditUserModal: React.FC<EditUserModalProps> = ({
     role: "operator",
   });
   const [error, setError] = useState<string | null>(null);
+  const [submitting, setSubmitting] = useState(false);
 
   useEffect(() => {
     if (currentUser) {
@@ -45,133 +62,114 @@ export const EditUserModal: React.FC<EditUserModalProps> = ({
         password: "",
         role: currentUser.role,
       });
+      setError(null);
     }
   }, [currentUser]);
 
-  const handleInputChange = (
-    e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>
-  ) => {
+  const handleInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const { name, value } = e.target;
-    setFormData({
-      ...formData,
-      [name]: value,
-    });
+    setFormData({ ...formData, [name]: value });
   };
 
-  const handleUpdateUser = async () => {
+  const handleUpdateUser = async (e: React.FormEvent) => {
+    e.preventDefault();
     if (!currentUser) return;
+    const headers = {
+      Authorization: `Bearer ${localStorage.getItem("access_token")}`,
+    };
 
     try {
       setError(null);
-
-      const updateData = {
-        name: formData.name,
-        email: formData.email,
-        ...(formData.password ? { password: formData.password } : {}),
-      };
-
-      const response = await axios.post(
+      setSubmitting(true);
+      await axios.post(
         `${API_CONFIG.API_URL}/users/${currentUser.id}`,
-        updateData,
         {
-          headers: {
-            Authorization: `Bearer ${localStorage.getItem("access_token")}`,
-          },
-        }
+          name: formData.name,
+          email: formData.email,
+          ...(formData.password ? { password: formData.password } : {}),
+        },
+        { headers }
       );
 
-      let updatedUser = response.data;
-
       if (formData.role !== currentUser.role) {
-        const roleResponse = await axios.post(
+        await axios.post(
           `${API_CONFIG.API_URL}/users/${currentUser.id}/role`,
           { role: formData.role },
-          {
-            headers: {
-              Authorization: `Bearer ${localStorage.getItem("access_token")}`,
-            },
-          }
+          { headers }
         );
-        updatedUser = roleResponse.data;
       }
 
       onUserUpdated();
       onClose();
     } catch (err) {
-      const errorMessage =
+      setError(
         (err as any)?.response?.data?.message ||
-        "Failed to update user. Please try again.";
-
-      setError(errorMessage);
+          "Failed to update user. Please try again."
+      );
       console.error("Error updating user:", err);
+    } finally {
+      setSubmitting(false);
     }
   };
 
-  if (!isOpen) return null;
-
   return (
-    <div className="fixed inset-0 bg-gray-600 bg-opacity-50 flex items-center justify-center z-50 p-4">
-      <div className="bg-white rounded-lg shadow-xl p-4 md:p-6 w-full max-w-md max-h-[90vh] overflow-y-auto">
-        <h2 className="text-xl md:text-2xl font-bold mb-4 md:mb-6 text-gray-800">
-          Edit User
-        </h2>
-        <div className="space-y-4">
-          <div>
-            <label className="block text-gray-700 mb-1 md:mb-2 text-sm md:text-base">
-              Email
-            </label>
-            <input
-              type="email"
-              name="email"
-              value={formData.email}
-              onChange={handleInputChange}
-              className="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-teal-500 text-sm md:text-base"
-              required
-            />
+    <Dialog open={isOpen} onOpenChange={(open) => !open && onClose()}>
+      <DialogContent className="sm:max-w-md">
+        <form onSubmit={handleUpdateUser} className="grid gap-5">
+          <DialogHeader>
+            <DialogTitle>Edit user</DialogTitle>
+            <DialogDescription>
+              Update {currentUser?.name ?? "this user"}&apos;s account details.
+            </DialogDescription>
+          </DialogHeader>
+
+          <div className="grid gap-4">
+            <div className="grid gap-2">
+              <Label htmlFor="edit-email">Email</Label>
+              <Input
+                id="edit-email"
+                type="email"
+                name="email"
+                value={formData.email}
+                onChange={handleInputChange}
+                required
+              />
+            </div>
+            <div className="grid gap-2">
+              <Label htmlFor="edit-password">New password</Label>
+              <Input
+                id="edit-password"
+                type="password"
+                name="password"
+                value={formData.password}
+                onChange={handleInputChange}
+                autoComplete="new-password"
+                placeholder="Leave empty to keep the current one"
+              />
+            </div>
+            <div className="grid gap-2">
+              <Label htmlFor="edit-role">Role</Label>
+              <RoleSelect
+                id="edit-role"
+                value={formData.role}
+                onChange={(role) => setFormData({ ...formData, role })}
+              />
+            </div>
+            {error && <ErrorAlert message={error} />}
           </div>
-          <div>
-            <label className="block text-gray-700 mb-1 md:mb-2 text-sm md:text-base">
-              Password (Leave empty to keep current)
-            </label>
-            <input
-              type="password"
-              name="password"
-              value={formData.password}
-              onChange={handleInputChange}
-              className="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-teal-500 text-sm md:text-base"
-            />
-          </div>
-          <div>
-            <label className="block text-gray-700 mb-1 md:mb-2 text-sm md:text-base">
-              User Type
-            </label>
-            <select
-              name="role"
-              value={formData.role}
-              onChange={handleInputChange}
-              className="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-teal-500 text-sm md:text-base"
-            >
-              <option value="admin">Admin</option>
-              <option value="operator">Operator</option>
-            </select>
-          </div>
-        </div>
-        <div className="flex justify-end gap-3 mt-6">
-          <button
-            onClick={onClose}
-            className="px-3 py-2 border border-gray-300 rounded-md text-gray-700 hover:bg-gray-100 transition-colors text-sm md:text-base"
-          >
-            Cancel
-          </button>
-          <button
-            onClick={handleUpdateUser}
-            className="px-3 py-2 bg-teal-500 rounded-md text-white hover:bg-teal-600 transition-colors text-sm md:text-base"
-          >
-            Update User
-          </button>
-        </div>
-      </div>
-    </div>
+
+          <DialogFooter>
+            <Button type="button" variant="outline" onClick={onClose}>
+              Cancel
+            </Button>
+            <Button type="submit" disabled={submitting}>
+              {submitting && <Loader2 className="animate-spin" />}
+              Save changes
+            </Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
   );
 };
 export default EditUserModal;

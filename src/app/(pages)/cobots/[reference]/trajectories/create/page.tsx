@@ -45,6 +45,11 @@ import {
   Waypoint,
 } from "@/lib/trajectory/patterns";
 import { analyzeTrajectory, SAFE_LIMITS } from "@/lib/trajectory/safety";
+import { Button } from "@/components/ui/button";
+import { Badge } from "@/components/ui/badge";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { ErrorAlert } from "@/components/feedback/states";
 
 // Three.js runs client-side only
 const Trajectory3DViewer = dynamic(() => import("@/components/Trajectory3DViewer"), { ssr: false });
@@ -217,52 +222,51 @@ export default function CreateTrajectory() {
   const info = PATTERNS.find((p) => p.kind === kind)!;
 
   return (
-    <main className="mx-auto max-w-7xl px-3 sm:px-6 py-6">
+    <div className="mx-auto max-w-7xl">
       {/* Header */}
-      <div className="flex flex-wrap items-center justify-between gap-3 mb-6">
+      <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-3">
-          <Link
-            href={`/cobots/${cobotReference}`}
-            className="rounded-lg border border-gray-200 bg-white p-2 text-gray-600 hover:bg-gray-50"
-            aria-label="Back to cobot"
-          >
-            <ArrowLeft size={18} />
-          </Link>
-          <div>
-            <h1 className="text-2xl font-bold text-gray-800">New trajectory</h1>
-            <p className="text-sm text-gray-500">
-              {cobotReference} ·{" "}
-              <span className={robotLive ? "text-emerald-600" : "text-gray-400"}>
-                {robotLive ? "robot connected" : "robot offline - preview only"}
-              </span>
-            </p>
+          <Button asChild variant="outline" size="icon" aria-label="Back to cobot">
+            <Link href={`/cobots/${cobotReference}`}>
+              <ArrowLeft />
+            </Link>
+          </Button>
+          <div className="space-y-1">
+            <h1 className="text-2xl font-semibold tracking-tight">New trajectory</h1>
+            <div className="flex items-center gap-2 text-sm text-muted-foreground">
+              <span>{decodeURIComponent(cobotReference)}</span>
+              {robotLive ? (
+                <Badge variant="success">
+                  <span className="size-1.5 animate-pulse rounded-full bg-success" />
+                  Robot connected
+                </Badge>
+              ) : (
+                <Badge variant="secondary">Robot offline · preview only</Badge>
+              )}
+            </div>
           </div>
         </div>
-        <button
+        <Button
           onClick={save}
           disabled={!canSave}
-          className="inline-flex items-center gap-2 rounded-lg bg-teal-600 px-5 py-2.5 font-medium text-white shadow-sm hover:bg-teal-700 disabled:cursor-not-allowed disabled:bg-gray-300"
+          size="lg"
           title={errors.length ? "Fix the errors before saving" : undefined}
         >
-          <Save size={18} />
+          <Save />
           {saving ? "Saving…" : "Save trajectory"}
-        </button>
+        </Button>
       </div>
 
-      {error && (
-        <div role="alert" className="mb-4 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
-          {error}
-        </div>
-      )}
+      {error && <ErrorAlert message={error} onDismiss={() => setError(null)} className="mb-4" />}
 
       <div className="grid grid-cols-1 gap-6 xl:grid-cols-5">
         {/* ---------- Left: build ---------- */}
         <div className="space-y-6 xl:col-span-2">
           <Card>
-            <label className="block">
-              <span className="mb-1 block text-xs font-medium text-gray-600">Name</span>
-              <input
-                className="w-full rounded-md border border-gray-300 px-3 py-2 outline-none focus:ring-2 focus:ring-teal-500/40"
+            <div className="grid gap-2">
+              <Label htmlFor="trajectory-name">Name</Label>
+              <Input
+                id="trajectory-name"
                 value={name}
                 placeholder="e.g. Spray panel A"
                 onChange={(e) => {
@@ -270,9 +274,9 @@ export default function CreateTrajectory() {
                   setNameEdited(true);
                 }}
               />
-            </label>
+            </div>
 
-            <div className="mt-4 grid grid-cols-2 rounded-lg bg-gray-100 p-1 text-sm font-medium" role="tablist">
+            <div className="mt-4 grid grid-cols-2 rounded-lg bg-muted p-1 text-sm font-medium" role="tablist">
               <TabButton active={mode === "pattern"} onClick={() => setMode("pattern")} icon={<WandSparkles size={16} />}>
                 From a pattern
               </TabButton>
@@ -291,8 +295,8 @@ export default function CreateTrajectory() {
                     onClick={() => setKind(p.kind)}
                     className={`flex flex-col items-center gap-1 rounded-lg border px-2 py-3 text-xs font-medium transition ${
                       kind === p.kind
-                        ? "border-teal-500 bg-teal-50 text-teal-700 ring-1 ring-teal-500"
-                        : "border-gray-200 text-gray-600 hover:border-gray-300 hover:bg-gray-50"
+                        ? "border-primary bg-primary/10 text-primary ring-1 ring-primary"
+                        : "border-border text-muted-foreground hover:border-input hover:bg-accent"
                     }`}
                   >
                     {PATTERN_ICONS[p.kind]}
@@ -300,9 +304,9 @@ export default function CreateTrajectory() {
                   </button>
                 ))}
               </div>
-              <p className="mt-2 text-xs text-gray-500">{info.description}</p>
+              <p className="mt-2 text-xs text-muted-foreground">{info.description}</p>
 
-              <h3 className="mb-2 mt-5 text-sm font-semibold text-gray-700">2. Size</h3>
+              <h3 className="mb-2 mt-5 text-sm font-medium text-foreground">2. Size</h3>
               <div className="grid grid-cols-2 gap-3">
                 <NumberField label={info.sizeLabel} unit="mm" step={10} min={10} max={800} value={params.size} onChange={(v) => setParam("size", v)} />
                 {info.fields
@@ -324,10 +328,10 @@ export default function CreateTrajectory() {
                   })}
               </div>
               {info.fields.includes("closed") && (
-                <label className="mt-3 flex items-center gap-2 text-sm text-gray-700">
+                <label className="mt-3 flex items-center gap-2 text-sm text-foreground">
                   <input
                     type="checkbox"
-                    className="h-4 w-4 accent-teal-600"
+                    className="h-4 w-4 accent-primary"
                     checked={params.closed}
                     onChange={(e) => setParam("closed", e.target.checked)}
                   />
@@ -336,11 +340,11 @@ export default function CreateTrajectory() {
               )}
 
               <div className="mb-2 mt-5 flex items-center justify-between">
-                <h3 className="text-sm font-semibold text-gray-700">3. Position (centre)</h3>
+                <h3 className="text-sm font-medium text-foreground">3. Position (centre)</h3>
                 <button
                   onClick={centerOnRobot}
                   disabled={!robotLive}
-                  className="inline-flex items-center gap-1 rounded-md border border-gray-200 px-2 py-1 text-xs font-medium text-gray-700 hover:bg-gray-50 disabled:opacity-40"
+                  className="inline-flex items-center gap-1 rounded-md border border-border px-2 py-1 text-xs font-medium text-foreground hover:bg-accent disabled:opacity-40"
                   title={robotLive ? "Centre the pattern on the robot's tool" : "Robot offline"}
                 >
                   <Crosshair size={14} /> Use robot position
@@ -351,7 +355,7 @@ export default function CreateTrajectory() {
                   <NumberField key={a} label={a.toUpperCase()} unit="mm" step={10} value={params.center[a] * 1000} onChange={(v) => setCenter(a, v)} />
                 ))}
               </div>
-              <p className="mt-1 text-[11px] text-gray-400">Robot base frame. Z is the height above the robot base.</p>
+              <p className="mt-1 text-[11px] text-muted-foreground/80">Robot base frame. Z is the height above the robot base.</p>
             </Card>
           ) : (
             <Card title={`New point ${customPoints.length + 1}`}>
@@ -385,15 +389,15 @@ export default function CreateTrajectory() {
                 </div>
 
                 <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex items-center gap-1 text-xs text-gray-500">
+                  <div className="flex items-center gap-1 text-xs text-muted-foreground">
                     Step
-                    <div className="ml-1 inline-flex rounded-md border border-gray-200 p-0.5">
+                    <div className="ml-1 inline-flex rounded-md border border-border p-0.5">
                       {[1, 10, 50].map((st) => (
                         <button
                           type="button"
                           key={st}
                           onClick={() => setNudgeStep(st)}
-                          className={`rounded px-2 py-0.5 font-medium ${nudgeStep === st ? "bg-teal-600 text-white" : "text-gray-600 hover:bg-gray-100"}`}
+                          className={`rounded px-2 py-0.5 font-medium ${nudgeStep === st ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:bg-accent"}`}
                         >
                           {st} mm
                         </button>
@@ -405,7 +409,7 @@ export default function CreateTrajectory() {
                       type="button"
                       onClick={draftFromRobot}
                       disabled={!robotLive}
-                      className="inline-flex items-center gap-1 rounded-md border border-gray-200 px-2 py-1 text-xs font-medium text-gray-700 hover:bg-gray-50 disabled:opacity-40"
+                      className="inline-flex items-center gap-1 rounded-md border border-border px-2 py-1 text-xs font-medium text-foreground hover:bg-accent disabled:opacity-40"
                       title={robotLive ? "Copy the robot tool's position" : "Robot offline"}
                     >
                       <Crosshair size={13} /> Robot position
@@ -414,7 +418,7 @@ export default function CreateTrajectory() {
                       type="button"
                       onClick={draftFromLast}
                       disabled={!lastCustom}
-                      className="inline-flex items-center gap-1 rounded-md border border-gray-200 px-2 py-1 text-xs font-medium text-gray-700 hover:bg-gray-50 disabled:opacity-40"
+                      className="inline-flex items-center gap-1 rounded-md border border-border px-2 py-1 text-xs font-medium text-foreground hover:bg-accent disabled:opacity-40"
                       title="Start again from the last waypoint"
                     >
                       <LocateFixed size={13} /> Last point
@@ -424,7 +428,7 @@ export default function CreateTrajectory() {
 
                 <div className="mt-3 min-h-[20px] space-y-1 text-xs">
                   {draftDistance !== null && (
-                    <p className="text-gray-500">
+                    <p className="text-muted-foreground">
                       {draftDistance < 0.0005 ? (
                         <span className="text-amber-700">Same position as point {customPoints.length}. Move it before adding</span>
                       ) : (
@@ -442,25 +446,21 @@ export default function CreateTrajectory() {
                   ))}
                 </div>
 
-                <button
-                  type="submit"
-                  disabled={!draft || draftHasError}
-                  className="mt-3 inline-flex w-full items-center justify-center gap-1.5 rounded-lg bg-teal-600 px-3 py-2.5 text-sm font-medium text-white hover:bg-teal-700 disabled:cursor-not-allowed disabled:bg-gray-300"
-                >
-                  <Plus size={16} /> Add point {customPoints.length + 1}
-                </button>
+                <Button type="submit" disabled={!draft || draftHasError} className="mt-3 w-full">
+                  <Plus /> Add point {customPoints.length + 1}
+                </Button>
               </form>
 
-              <div className="mt-4 border-t border-gray-100 pt-3">
+              <div className="mt-4 border-t border-border pt-3">
                 <button
                   onClick={addRobotPoint}
                   disabled={!robotLive}
-                  className="inline-flex items-center gap-1.5 text-sm font-medium text-teal-700 hover:underline disabled:text-gray-400 disabled:no-underline"
+                  className="inline-flex items-center gap-1.5 text-sm font-medium text-primary hover:underline disabled:text-muted-foreground disabled:no-underline"
                   title={robotLive ? "Record where the robot's tool is now, including its orientation" : "Robot offline"}
                 >
                   <MapPin size={15} /> Quick add: robot&apos;s current position
                 </button>
-                <p className="mt-1 text-xs text-gray-500">
+                <p className="mt-1 text-xs text-muted-foreground">
                   Teach-in: jog the robot (URSim <b>Move</b> tab or freedrive), then quick-add. The amber marker in the 3D view shows
                   the new point before you add it.
                 </p>
@@ -471,13 +471,13 @@ export default function CreateTrajectory() {
           <Card title="Tool orientation">
             <div className="space-y-2 text-sm">
               <Radio checked={orientationMode === "down"} onChange={() => setOrientationMode("down")}>
-                <b>Pointing down</b> <span className="text-gray-500">(recommended)</span>
+                <b>Pointing down</b> <span className="text-muted-foreground">(recommended)</span>
               </Radio>
               <Radio checked={orientationMode === "robot"} onChange={() => setOrientationMode("robot")} disabled={!robotLive}>
-                <b>Same as the robot now</b> {!robotLive && <span className="text-gray-400">(robot offline)</span>}
+                <b>Same as the robot now</b> {!robotLive && <span className="text-muted-foreground/80">(robot offline)</span>}
               </Radio>
             </div>
-            <p className="mt-2 text-xs text-gray-500">
+            <p className="mt-2 text-xs text-muted-foreground">
               {mode === "pattern" ? "Applied to every point." : "Used for new points; taught points keep the robot's orientation."}
             </p>
           </Card>
@@ -485,7 +485,7 @@ export default function CreateTrajectory() {
 
         {/* ---------- Right: preview, checks, points ---------- */}
         <div className="space-y-6 xl:col-span-3">
-          <div className="overflow-hidden rounded-xl border border-gray-200 bg-white shadow-sm">
+          <div className="overflow-hidden rounded-xl border bg-card shadow-sm">
             <div className="h-[420px]">
               <Trajectory3DViewer
                 points={points}
@@ -510,7 +510,7 @@ export default function CreateTrajectory() {
                 }
               />
             </div>
-            <div className="grid grid-cols-2 gap-px border-t border-gray-100 bg-gray-100 xl:grid-cols-4">
+            <div className="grid grid-cols-2 gap-px border-t bg-border xl:grid-cols-4">
               <Stat icon={<ListOrdered size={16} />} label="Waypoints" value={String(points.length)} />
               <Stat icon={<Ruler size={16} />} label="Path length" value={`${(analysis.pathLength * 1000).toFixed(0)} mm`} />
               <Stat icon={<Timer size={16} />} label="Est. duration" value={points.length ? `~${Math.ceil(analysis.durationS)} s` : "-"} />
@@ -541,7 +541,7 @@ export default function CreateTrajectory() {
                 ))}
               </ul>
             )}
-            <p className="mt-3 text-[11px] text-gray-400">
+            <p className="mt-3 text-[11px] text-muted-foreground/80">
               Safe workspace: {SAFE_LIMITS.minRadius * 1000}–{SAFE_LIMITS.maxRadius * 1000} mm from the base, height{" "}
               {SAFE_LIMITS.minZ * 1000}–{SAFE_LIMITS.maxZ * 1000} mm. Moves run in straight lines at 80 mm/s. Errors block
               saving; warnings don&apos;t.
@@ -552,7 +552,7 @@ export default function CreateTrajectory() {
             title={`Waypoints (${points.length})`}
             action={
               mode === "pattern" && points.length > 0 ? (
-                <button onClick={switchToCustom} className="inline-flex items-center gap-1 text-xs font-medium text-teal-700 hover:underline">
+                <button onClick={switchToCustom} className="inline-flex items-center gap-1 text-xs font-medium text-primary hover:underline">
                   <Pencil size={13} /> Edit these points
                 </button>
               ) : undefined
@@ -562,16 +562,16 @@ export default function CreateTrajectory() {
           </Card>
         </div>
       </div>
-    </main>
+    </div>
   );
 }
 
 function Card({ title, action, children }: { title?: string; action?: React.ReactNode; children: React.ReactNode }) {
   return (
-    <section className="rounded-xl border border-gray-200 bg-white p-4 shadow-sm sm:p-5">
+    <section className="rounded-xl border bg-card p-4 text-card-foreground shadow-sm sm:p-5">
       {(title || action) && (
-        <div className="mb-3 flex items-center justify-between">
-          {title && <h2 className="text-sm font-semibold text-gray-800">{title}</h2>}
+        <div className="mb-4 flex items-center justify-between">
+          {title && <h2 className="font-semibold leading-none tracking-tight">{title}</h2>}
           {action}
         </div>
       )}
@@ -587,7 +587,7 @@ function TabButton({ active, onClick, icon, children }: { active: boolean; onCli
       aria-selected={active}
       onClick={onClick}
       className={`inline-flex items-center justify-center gap-1.5 rounded-md px-3 py-2 transition ${
-        active ? "bg-white text-teal-700 shadow-sm" : "text-gray-500 hover:text-gray-700"
+        active ? "bg-background text-foreground shadow" : "text-muted-foreground hover:text-foreground"
       }`}
     >
       {icon}
@@ -603,7 +603,7 @@ function NudgeButton({ label, onClick, children }: { label: string; onClick: () 
       aria-label={label}
       title={label}
       onClick={onClick}
-      className="flex items-center justify-center rounded-md border border-gray-200 py-1 text-gray-600 hover:bg-gray-50 active:bg-gray-100"
+      className="flex items-center justify-center rounded-md border border-border py-1 text-muted-foreground hover:bg-accent active:bg-accent"
     >
       {children}
     </button>
@@ -613,7 +613,7 @@ function NudgeButton({ label, onClick, children }: { label: string; onClick: () 
 function Radio({ checked, onChange, disabled, children }: { checked: boolean; onChange: () => void; disabled?: boolean; children: React.ReactNode }) {
   return (
     <label className={`flex items-center gap-2 ${disabled ? "opacity-50" : "cursor-pointer"}`}>
-      <input type="radio" className="h-4 w-4 accent-teal-600" checked={checked} onChange={onChange} disabled={disabled} />
+      <input type="radio" className="h-4 w-4 accent-primary" checked={checked} onChange={onChange} disabled={disabled} />
       <span>{children}</span>
     </label>
   );
@@ -621,11 +621,11 @@ function Radio({ checked, onChange, disabled, children }: { checked: boolean; on
 
 function Stat({ icon, label, value }: { icon: React.ReactNode; label: string; value: string }) {
   return (
-    <div className="flex items-center gap-2 bg-white px-4 py-3">
-      <span className="text-gray-400">{icon}</span>
+    <div className="flex items-center gap-3 bg-card px-4 py-3">
+      <span className="text-muted-foreground/80">{icon}</span>
       <div>
-        <div className="whitespace-nowrap text-[11px] uppercase tracking-wide text-gray-400">{label}</div>
-        <div className="text-sm font-semibold tabular-nums text-gray-800">{value}</div>
+        <div className="whitespace-nowrap text-xs text-muted-foreground">{label}</div>
+        <div className="text-sm font-semibold tabular-nums text-foreground">{value}</div>
       </div>
     </div>
   );
