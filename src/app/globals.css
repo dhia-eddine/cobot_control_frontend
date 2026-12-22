@@ -79,3 +79,15 @@
     font-feature-settings: "rlig" 1, "calt" 1;
   }
 }
+
+/* Glue moving in the tanks: the wave repeats every quarter of its width */
+@keyframes glue-wave {
+  to {
+    transform: translateX(-25%);
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .glue-wave {
+    animation: glue-wave 5s linear infinite;
+  }
+}

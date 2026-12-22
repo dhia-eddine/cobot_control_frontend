@@ -34,6 +34,7 @@ const SEGMENT_LABELS: Record<string, string> = {
   updateIp: "Edit IP address",
   trajectories: "Trajectories",
   create: "New",
+  edit: "Edit",
 };
 
 function Breadcrumbs() {
@@ -50,7 +51,7 @@ function Breadcrumbs() {
         const label = SEGMENT_LABELS[segment] ?? decodeURIComponent(segment);
         const last = i === segments.length - 1;
         // "trajectories" has no index page of its own
-        const linkable = !last && segment !== "trajectories";
+        const linkable = !last && segment !== "trajectories" && segments[i - 1] !== "trajectories";
         return (
           <React.Fragment key={href}>
             {i > 0 && (

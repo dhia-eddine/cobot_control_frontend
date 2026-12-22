@@ -1,7 +1,7 @@
 "use client";
 import Link from "next/link";
 import axios from "axios";
-import { Loader2, Plus, Route, Trash2 } from "lucide-react";
+import { Eye, Loader2, Pencil, Plus, Route, SprayCan, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { API_CONFIG } from "@/configs";
 import { Button, buttonVariants } from "@/components/ui/button";
@@ -31,24 +31,10 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
+import { partLabel } from "@/lib/paint/parts";
+import TrajectoryDialog from "@/components/trajectory/TrajectoryDialog";
+import type { Trajectory } from "./types";
 import { EmptyState, ErrorAlert } from "@/components/feedback/states";
-
-interface TrajectoryPoint {
-  x: number;
-  y: number;
-  z: number;
-  roll: number;
-  pitch: number;
-  yaw: number;
-}
-
-interface Trajectory {
-  id: number;
-  name: string;
-  configuration: TrajectoryPoint[];
-  cobotReference?: string;
-  updatedAt?: Date;
-}
 
 interface TrajectoriesProps {
   cobotReference: string;
@@ -57,7 +43,7 @@ interface TrajectoriesProps {
   onDeleteTrajectory: (id: number) => void;
 }
 
-const formatDate = (d?: Date) =>
+const formatDate = (d?: string | Date | null) =>
   d
     ? new Date(d).toLocaleString(undefined, {
         dateStyle: "medium",
@@ -96,6 +82,8 @@ const Trajectories = ({
     }
   };
 
+  const [viewing, setViewing] = useState<Trajectory | null>(null);
+  const editHref = (id: number) => `/cobots/${cobotReference}/trajectories/${id}/edit`;
   const createHref = `/cobots/${cobotReference}/trajectories/create`;
 
   return (
@@ -131,7 +119,7 @@ const Trajectories = ({
                   <TableHead className="hidden md:table-cell">
                     Last updated
                   </TableHead>
-                  <TableHead className="w-12 pr-4 text-right">
+                  <TableHead className="w-32 pr-4 text-right">
                     <span className="sr-only">Actions</span>
                   </TableHead>
                 </TableRow>
@@ -142,7 +130,18 @@ const Trajectories = ({
                     <TableCell className="pl-4 font-medium">
                       <span className="flex items-center gap-2">
                         <Route className="size-4 text-muted-foreground" />
-                        {trajectory.name}
+                        <button
+                          type="button"
+                          onClick={() => setViewing(trajectory)}
+                          className="text-left underline-offset-4 hover:underline"
+                        >
+                          {trajectory.name}
+                        </button>
+                        {trajectory.paint && (
+                          <Badge variant="secondary">
+                            <SprayCan className="size-3" /> {partLabel(trajectory.paint.part.kind)}
+                          </Badge>
+                        )}
                       </span>
                     </TableCell>
                     <TableCell>
@@ -153,7 +152,22 @@ const Trajectories = ({
                     <TableCell className="hidden text-muted-foreground md:table-cell">
                       {formatDate(trajectory.updatedAt)}
                     </TableCell>
-                    <TableCell className="pr-4 text-right">
+                    <TableCell className="whitespace-nowrap pr-4 text-right">
+                      <Button
+                        variant="ghost"
+                        size="icon-sm"
+                        className="text-muted-foreground"
+                        onClick={() => setViewing(trajectory)}
+                        aria-label={`View ${trajectory.name}`}
+                        title="View in 3D"
+                      >
+                        <Eye />
+                      </Button>
+                      <Button asChild variant="ghost" size="icon-sm" className="text-muted-foreground">
+                        <Link href={editHref(trajectory.id)} aria-label={`Edit ${trajectory.name}`} title="Edit">
+                          <Pencil />
+                        </Link>
+                      </Button>
                       <Button
                         variant="ghost"
                         size="icon-sm"
@@ -161,6 +175,7 @@ const Trajectories = ({
                         onClick={() => setPending(trajectory)}
                         disabled={deletingId === trajectory.id}
                         aria-label={`Delete ${trajectory.name}`}
+                        title="Delete"
                       >
                         {deletingId === trajectory.id ? (
                           <Loader2 className="animate-spin" />
@@ -189,6 +204,10 @@ const Trajectories = ({
           />
         )}
       </CardContent>
+
+      {viewing && (
+        <TrajectoryDialog trajectory={viewing} editHref={editHref(viewing.id)} onClose={() => setViewing(null)} />
+      )}
 
       <AlertDialog
         open={pending !== null}

@@ -14,6 +14,10 @@ export type RobotPose = {
   safety_mode: number;
   runtime_state: number;
   t: number; // bridge timestamp (s)
+  /** Spray gun during a paint run: on/off and an id that changes with every run. */
+  gun?: { on: boolean; run: number };
+  /** The bridge can bring the arm to the start of a job (older versions cannot). */
+  approach?: boolean;
   receivedAt?: number; // browser time (ms), set on arrival
 };
 
@@ -184,7 +188,11 @@ export function useCobotSocket({
       roll: number;
       pitch: number;
       yaw: number;
-    }[]
+    }[],
+    /** Paint job of this trajectory: the bridge uses it to measure glue use for the KPIs. */
+    paint?: { spray: boolean[]; gun: { flow: number; color: string } } | null,
+    /** Joint poses to drive through before the first point, planned from the pose `from`. */
+    approach?: { from: number[]; route: number[][] } | null
   ) {
     if (!socketRef.current?.connected) {
       onError?.({
@@ -200,7 +208,11 @@ export function useCobotSocket({
       pt.pitch,
       pt.yaw,
     ]);
-    socketRef.current.emit("set_setpoints", { setpoints });
+    socketRef.current.emit("set_setpoints", {
+      setpoints,
+      paint: paint ? { spray: paint.spray, flow_ml_min: paint.gun.flow, color: paint.gun.color } : null,
+      approach: approach ?? null,
+    });
   }
 
   return {

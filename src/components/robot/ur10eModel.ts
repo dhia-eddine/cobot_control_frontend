@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { UR10E_DH } from "@/lib/paint/ik";
 
 /**
  * Procedural UR10e model built on the robot's official DH parameters, so the
@@ -8,13 +9,6 @@ import * as THREE from "three";
  * frame into three.js's Y-up world, so trajectory points in base-frame meters
  * can be added under `baseFrame` without any conversion.
  */
-
-// UR10e DH parameters (Universal Robots, "DH parameters for calculations of kinematics")
-export const UR10E_DH = {
-  d: [0.1807, 0, 0, 0.17415, 0.11985, 0.11655],
-  a: [0, -0.6127, -0.57155, 0, 0, 0],
-  alpha: [Math.PI / 2, 0, 0, Math.PI / 2, -Math.PI / 2, 0],
-};
 
 // Visual layout (not part of kinematics): where the arm tubes sit along the joint axes.
 const SHOULDER_OFFSET = 0.176; // upper-arm plane
@@ -37,7 +31,7 @@ export interface RobotModel {
 type Vec3 = [number, number, number];
 
 /** Rounds the inner corners of a lathe profile; the ends (on the axis) are kept. */
-function filletProfile(profile: [number, number][], radius: number): THREE.Vector2[] {
+export function filletProfile(profile: [number, number][], radius: number): THREE.Vector2[] {
   const P = profile.map(([r, t]) => new THREE.Vector2(r, t));
   const out = [P[0]];
   for (let i = 1; i < P.length - 1; i++) {

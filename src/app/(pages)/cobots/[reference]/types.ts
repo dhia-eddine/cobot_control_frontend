@@ -1,3 +1,5 @@
+import type { PaintJob } from "@/lib/paint/plan";
+
 export interface TrajectoryPoint {
   x: number;
   y: number;
@@ -11,6 +13,8 @@ export interface Trajectory {
   id: number;
   name: string;
   configuration: TrajectoryPoint[];
+  /** Part, spray gun and gun on/off flags, for paint trajectories. */
+  paint?: PaintJob | null;
   cobotReference?: string;
   createdAt?: Date;
   updatedAt?: Date;
@@ -34,8 +38,12 @@ export interface Kpi {
   cobotReference: string;
   startDate: Date;
   endDate: Date;
-  sprayingTime: Date;
-  quantityGlueUsed: number;
+  /** Seconds. */
+  sprayingTime: number | null;
+  /** Litres; null for plain moves. */
+  quantityGlueUsed: number | null;
+  /** Hex colour, when the bridge reported it. */
+  glueColor?: string | null;
   createdAt: Date;
 }
 

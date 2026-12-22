@@ -1,12 +1,13 @@
+import { armReaches, BASE_KEEP_OUT, rotationOf } from "../paint/reach";
 import type { Waypoint } from "./patterns";
 
 /**
- * Conservative workspace for the UR10e (reach 1.3 m). Values in metres, UR base frame.
+ * Conservative workspace for the UR10e. Values in metres, UR base frame. The reach itself is not a fixed distance:
+ * see armReaches().
  * These are UI guard rails, not a replacement for the robot's own safety configuration.
  */
 export const SAFE_LIMITS = {
-  minRadius: 0.25, // keep away from the base column / singularity near the base axis
-  maxRadius: 1.0, // well inside the 1.3 m reach, keeps the arm out of the wrist-stretch singularity
+  minRadius: BASE_KEEP_OUT, // keep away from the base column / singularity near the base axis
   minZ: 0.05, // stay above the table surface
   maxZ: 0.9,
   maxStep: 0.15, // longest straight move between two waypoints
@@ -20,6 +21,9 @@ export const SAFE_LIMITS = {
 };
 
 export const MOVE_SPEED = 0.08; // m/s - MoveL speed in rtde_control_loop.urp
+
+/** rad/s - how fast the tool turns at most during such a move. */
+export const TURN_SPEED = 0.8;
 
 export type Severity = "error" | "warning";
 export interface Issue {
@@ -50,11 +54,13 @@ const dist = (a: number[], b: number[]) => Math.hypot(a[0] - b[0], a[1] - b[1], 
 
 /**
  * @param robotTcp current tool pose [x,y,z,rx,ry,rz] (m / rad), when the robot is connected
+ * @param limits changes to SAFE_LIMITS for this kind of job
  * @param robotQ current joint angles (rad), when the robot is connected: enables the joint-limit estimate
  */
-export function analyzeTrajectory(points: Waypoint[], robotTcp?: number[] | null, robotQ?: number[] | null): Analysis {
+export function analyzeTrajectory(points: Waypoint[], robotTcp?: number[] | null, robotQ?: number[] | null, limits: Partial<typeof SAFE_LIMITS> = {}): Analysis {
   const findings: Finding[] = [];
-  const L = SAFE_LIMITS;
+  const L = { ...SAFE_LIMITS, ...limits };
+  const { maxStep } = L;
 
   if (points.length === 0) {
     return { issues: [{ severity: "error", message: "Add at least one waypoint", indexes: [] }], pathLength: 0, approach: null, durationS: 0, bounds: null, baseSweepDeg: 0 };
@@ -66,8 +72,7 @@ export function analyzeTrajectory(points: Waypoint[], robotTcp?: number[] | null
       findings.push({ severity: "error", rule: "invalid", index: i, text: "missing or invalid value" });
       return;
     }
-    const r = Math.hypot(p.x, p.y, p.z);
-    if (r > L.maxRadius) findings.push({ severity: "error", rule: "reach", index: i, text: `beyond the safe reach of ${L.maxRadius * 1000} mm from the base` });
+    if (!armReaches(p, rotationOf(p))) findings.push({ severity: "error", rule: "reach", index: i, text: "out of the arm's reach" });
     if (Math.hypot(p.x, p.y) < L.minRadius) findings.push({ severity: "error", rule: "base", index: i, text: `too close to the robot base (keep ≥ ${L.minRadius * 1000} mm horizontally)` });
     if (p.z < L.minZ) findings.push({ severity: "error", rule: "low", index: i, text: `below the table limit (Z ≥ ${L.minZ * 1000} mm)` });
     if (p.z > L.maxZ) findings.push({ severity: "error", rule: "high", index: i, text: `too high (Z ≤ ${L.maxZ * 1000} mm)` });
@@ -79,7 +84,7 @@ export function analyzeTrajectory(points: Waypoint[], robotTcp?: number[] | null
     const b = [points[i].x, points[i].y, points[i].z];
     const d = dist(a, b);
     pathLength += d;
-    if (d > L.maxStep) findings.push({ severity: "warning", rule: "step", index: i, text: `reached by a long straight move (> ${L.maxStep * 1000} mm). Consider points in between` });
+    if (d > maxStep) findings.push({ severity: "warning", rule: "step", index: i, text: `reached by a long straight move (> ${maxStep * 1000} mm). Consider points in between` });
     if (rotationAngle(points[i - 1], points[i]) > 0.35) findings.push({ severity: "warning", rule: "wrist", index: i, text: "large tool orientation change, the wrist will rotate" });
   }
 

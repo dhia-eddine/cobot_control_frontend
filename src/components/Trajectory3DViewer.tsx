@@ -1,13 +1,18 @@
 "use client";
-import React, { useCallback, useEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
 import { OrbitControls } from "three-stdlib";
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
 import { ArrowDownUp, ChevronLeft, CircleDashed, ChevronRight, Maximize2, Minimize2, Move, Plus, Trash2, Undo2 } from "lucide-react";
 import { createUR10eModel, DEFAULT_JOINTS, RobotModel } from "./robot/ur10eModel";
+import { createPaintScene, type PaintHud, type PaintScene } from "./robot/paintScene";
+import { PaintPlayer, PaintReadout, PaintToolbar, type PaintTool } from "./trajectory/PaintOverlay";
 import type { RobotPose } from "@/hooks/useCobotSocket";
+import type { PartConfig } from "@/lib/paint/parts";
+import { faceOf, paintZone, simplify, usedFaces, type GunConfig, type Stroke, type StrokePoint } from "@/lib/paint/plan";
 import NumberField from "./trajectory/NumberField";
 import { TOOL_DOWN } from "@/lib/trajectory/patterns";
+import { reachZone, rotationOf, type ReachRing } from "@/lib/paint/reach";
 import { SAFE_LIMITS } from "@/lib/trajectory/safety";
 
 interface TrajectoryPoint {
@@ -40,6 +45,10 @@ interface Trajectory3DViewerProps {
   invalidIndexes?: Set<number>;
   /** Extra status shown at the bottom in fullscreen (e.g. safety summary). */
   footer?: React.ReactNode;
+  /** Paint mode: shows the part and the spray gun, and lets the user simulate the job. */
+  paint?: { part: PartConfig; gun: GunConfig; strokes: Stroke[]; /** Saved jobs: gun on/off per point of `points`. */ spray?: boolean[] } | null;
+  /** When given, spray lines can be drawn on the part. */
+  onStrokesChange?: (strokes: Stroke[]) => void;
 }
 
 type Vec = { x: number; y: number; z: number };
@@ -53,7 +62,7 @@ type DragState = {
 };
 
 /** Dev-only debug handle: window.__COBOT_TWIN */
-type TwinWindow = Window & { __COBOT_TWIN?: { model: RobotModel; camera: THREE.PerspectiveCamera } };
+type TwinWindow = Window & { __COBOT_TWIN?: { model: RobotModel; camera: THREE.PerspectiveCamera; paint: PaintScene } };
 
 const LIVE_TIMEOUT_MS = 1500; // pose older than this => "offline"
 const TRAIL_MAX = 800; // TCP trail samples
@@ -74,6 +83,8 @@ const Trajectory3DViewer: React.FC<Trajectory3DViewerProps> = ({
   onDraftChange,
   invalidIndexes,
   footer,
+  paint,
+  onStrokesChange,
 }) => {
   const containerRef = useRef<HTMLDivElement>(null);
   const mountRef = useRef<HTMLDivElement>(null);
@@ -129,6 +140,53 @@ const Trajectory3DViewer: React.FC<Trajectory3DViewerProps> = ({
   const undoRef = useRef<TrajectoryPoint[][]>([]);
   const [undoCount, setUndoCount] = useState(0);
   const sel = selected !== null && selected < (points?.length ?? 0) ? selected : null;
+
+  // --- Paint mode ---
+  const paintRef = useRef<PaintScene | null>(null);
+  const focusRef = useRef<((part: PartConfig) => void) | null>(null);
+  const [tool, setTool] = useState<PaintTool>("draw");
+  const [hud, setHud] = useState<PaintHud | null>(null);
+  const [simSpeed, setSimSpeed] = useState(2);
+  const [noGunSignal, setNoGunSignal] = useState(false); // bridge too old to report the spray gun
+  const strokeUndo = useRef<Stroke[][]>([]);
+  const [strokeUndoCount, setStrokeUndoCount] = useState(0);
+  const lineOpen = useRef(false); // "Points" tool: the next click continues the last line
+  const paintLatest = useRef({ paint, onStrokesChange, tool });
+  useEffect(() => {
+    paintLatest.current = { paint, onStrokesChange, tool };
+  });
+  const commitStrokes = useCallback((next: Stroke[]) => {
+    strokeUndo.current.push(paintLatest.current.paint?.strokes ?? []);
+    if (strokeUndo.current.length > UNDO_LIMIT) strokeUndo.current.shift();
+    setStrokeUndoCount(strokeUndo.current.length);
+    paintLatest.current.onStrokesChange?.(next);
+  }, []);
+  const undoStroke = useCallback(() => {
+    const prev = strokeUndo.current.pop();
+    setStrokeUndoCount(strokeUndo.current.length);
+    lineOpen.current = false;
+    if (prev) paintLatest.current.onStrokesChange?.(prev);
+  }, []);
+  const chooseTool = (t: PaintTool) => {
+    lineOpen.current = false;
+    setTool(t);
+  };
+  const painting = !!paint;
+  const drawable = painting && !!onStrokesChange;
+  useEffect(() => {
+    if (!drawable) return;
+    const onKey = (e: KeyboardEvent) => {
+      const t = e.target as HTMLElement;
+      if (t?.tagName === "INPUT" || t?.tagName === "TEXTAREA") return;
+      if (e.key === "Enter" || e.key === "Escape") lineOpen.current = false;
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z") {
+        e.preventDefault();
+        undoStroke();
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [drawable, undoStroke]);
 
   // Latest values for the pointer handlers registered once in the scene effect
   const latest = useRef({ points, draftPoint, onPointsChange, onDraftChange, editing, heightMode, snapMm, sel });
@@ -282,7 +340,8 @@ const Trajectory3DViewer: React.FC<Trajectory3DViewerProps> = ({
     const draftGroup = new THREE.Group();
     model.baseFrame.add(draftGroup);
     draftGroupRef.current = draftGroup;
-    const reachGroup = buildReachZone();
+    const reachGroup = new THREE.Group();
+    reachGroup.name = "reachZone";
     model.baseFrame.add(reachGroup);
     reachGroupRef.current = reachGroup;
 
@@ -295,6 +354,28 @@ const Trajectory3DViewer: React.FC<Trajectory3DViewerProps> = ({
     trailLine.frustumCulled = false;
     scene.add(trailLine); // world space
     trailRef.current = { line: trailLine, positions: trailPositions, count: 0 };
+
+    const paintScene = createPaintScene(model);
+    paintRef.current = paintScene;
+    // Glide the camera to a view of the part (cancelled as soon as the user touches the view)
+    let glide: { t: number; from: THREE.Vector3; to: THREE.Vector3; fromT: THREE.Vector3; toT: THREE.Vector3 } | null = null;
+    focusRef.current = (part) => {
+      const c = model.baseFrame.localToWorld(new THREE.Vector3(part.x, part.y, part.z));
+      const away = new THREE.Vector3(c.x, 0, c.z).normalize(); // from the robot towards the part
+      const a = (part.rotation * Math.PI) / 180;
+      const front = new THREE.Vector3(Math.sin(a), -Math.cos(a), 0).transformDirection(model.baseFrame.matrixWorld);
+      const across = new THREE.Vector3(front.z, 0, -front.x);
+      if (across.dot(away) < -0.01) across.negate(); // look past the robot, not through it
+      const up = part.mount === "upright" ? part.size / 2000 : 0;
+      glide = {
+        t: 0,
+        from: camera.position.clone(),
+        fromT: controls.target.clone(),
+        toT: c.clone().addScaledVector(away, -0.06).setY(part.z + 0.13 + up),
+        // Front towards the robot: look in from the side, clear of the arm
+        to: c.clone().addScaledVector(front, front.dot(away) < 0 ? 0.42 : 0.8).addScaledVector(across, front.dot(away) < 0 ? 0.98 : 0.75).setY(part.z + 0.58),
+      };
+    };
 
     // Size to container (works for tabs / flex layouts, not only window resize)
     const resize = () => {
@@ -357,7 +438,69 @@ const Trajectory3DViewer: React.FC<Trajectory3DViewerProps> = ({
       if (r) actions.current.setDragLabel({ p, x: e.clientX - r.left, y: e.clientY - r.top });
     };
 
+    // Drawing on the part
+    let ink: Stroke | null = null;
+    let inkStart: StrokePoint | null = null;
+    const grab = (e: PointerEvent) => {
+      (document.activeElement as HTMLElement | null)?.blur(); // so Enter ends the line instead of pressing a button
+      controls.enabled = false;
+      canvas.setPointerCapture(e.pointerId);
+      e.preventDefault();
+    };
+    const paintDown = (e: PointerEvent): boolean => {
+      const P = paintLatest.current;
+      if (!P.paint || !P.onStrokesChange || P.tool === "view" || e.button !== 0) return false;
+      setRay(e);
+      const at = paintScene.pick(raycaster);
+      if (!at) return false; // outside the part: turn the camera
+      if (paintScene.simulating) paintScene.reset();
+      grab(e);
+      const strokes = P.paint.strokes;
+      if (P.tool === "draw") {
+        ink = [at];
+        inkStart = at;
+        paintScene.preview(ink);
+      } else if (P.tool === "points") {
+        const open = lineOpen.current && strokes.length > 0;
+        commitStrokes(open ? [...strokes.slice(0, -1), [...strokes[strokes.length - 1], at]] : [...strokes, [at]]);
+        lineOpen.current = true;
+      } else {
+        const i = paintScene.strokeAt(at);
+        if (i >= 0) commitStrokes(strokes.filter((_, k) => k !== i));
+      }
+      return true;
+    };
+    const paintMove = (e: PointerEvent): boolean => {
+      const P = paintLatest.current;
+      if (!P.paint || !P.onStrokesChange) return false;
+      if (P.tool === "view" || (e.buttons && !ink)) return true;
+      setRay(e);
+      const at = paintScene.pick(raycaster);
+      canvas.style.cursor = at || ink ? "crosshair" : "";
+      if (!ink || !at) return true;
+      if (e.shiftKey) ink = [inkStart!, at];
+      else {
+        const last = ink[ink.length - 1];
+        if (faceOf(at) === faceOf(last) && Math.hypot(at[0] - last[0], at[1] - last[1]) < 0.012) return true;
+        ink.push(at);
+      }
+      paintScene.preview(ink);
+      return true;
+    };
+    const paintUp = (e: PointerEvent) => {
+      if (canvas.hasPointerCapture(e.pointerId)) canvas.releasePointerCapture(e.pointerId);
+      controls.enabled = true;
+      if (!ink) return;
+      const s = simplify(ink, 0.006);
+      ink = null;
+      const P = paintLatest.current;
+      if (e.type === "pointerup" && P.paint && s.length > 1) commitStrokes([...P.paint.strokes, s]);
+      else paintScene.preview();
+    };
+
     const onPointerDown = (e: PointerEvent) => {
+      glide = null;
+      if (paintDown(e)) return;
       if (!latest.current.editing || e.button !== 0) return;
       downAt = { x: e.clientX, y: e.clientY };
       const target = pick(e);
@@ -397,6 +540,7 @@ const Trajectory3DViewer: React.FC<Trajectory3DViewerProps> = ({
     };
 
     const onPointerMove = (e: PointerEvent) => {
+      if (paintMove(e)) return;
       if (!latest.current.editing) {
         canvas.style.cursor = "";
         return;
@@ -421,6 +565,7 @@ const Trajectory3DViewer: React.FC<Trajectory3DViewerProps> = ({
     };
 
     const endDrag = (e: PointerEvent) => {
+      if (paintLatest.current.paint) return paintUp(e);
       const wasDrag = !!drag;
       if (drag) {
         drag = null;
@@ -459,7 +604,7 @@ const Trajectory3DViewer: React.FC<Trajectory3DViewerProps> = ({
     canvas.addEventListener("dblclick", onDoubleClick);
 
     if (process.env.NODE_ENV !== "production") {
-      (window as TwinWindow).__COBOT_TWIN = { model, camera };
+      (window as TwinWindow).__COBOT_TWIN = { model, camera, paint: paintScene };
     }
 
     // Render loop: ease joints toward the latest live sample
@@ -469,6 +614,8 @@ const Trajectory3DViewer: React.FC<Trajectory3DViewerProps> = ({
     const lastTrail = new THREE.Vector3(Infinity, Infinity, Infinity);
     let wasLive = false;
     let frameId = 0;
+    let lastHud = 0;
+    let hudKey = "";
 
     const animate = () => {
       frameId = requestAnimationFrame(animate);
@@ -480,13 +627,18 @@ const Trajectory3DViewer: React.FC<Trajectory3DViewerProps> = ({
         wasLive = isLive;
         setLive(isLive);
       }
-      const target = isLive ? pose!.q : current;
-      const k = 1 - Math.exp(-SMOOTHING * dt);
+      // While designing a paint job the arm waits above the part instead of following the real robot
+      const designing = !!paintLatest.current.onStrokesChange;
+      const sim = paintScene.update(dt, current, isLive && !designing ? { gun: pose!.gun } : null);
+      const target = sim?.q ?? (isLive ? pose!.q : current);
+      // The simulation places the arm exactly; everything else is eased
+      const k = sim?.rigid ? 1 : 1 - Math.exp(-(sim ? 5 : SMOOTHING) * dt);
       for (let i = 0; i < 6; i++) current[i] += (target[i] - current[i]) * k;
       model.setJoints(current);
 
       // Trail of where the tool actually went (only while live)
-      if (isLive && trailRef.current) {
+      if (trailRef.current) trailRef.current.line.visible = !paintScene.active;
+      if (isLive && trailRef.current && !paintScene.active) {
         model.tool.getWorldPosition(tcpWorld);
         if (tcpWorld.distanceTo(lastTrail) > TRAIL_MIN_STEP) {
           const t = trailRef.current;
@@ -502,6 +654,24 @@ const Trajectory3DViewer: React.FC<Trajectory3DViewerProps> = ({
         }
       }
 
+      if (paintScene.active && performance.now() - lastHud > 100) {
+        lastHud = performance.now();
+        setNoGunSignal(isLive && !designing && !pose!.gun);
+        const h = paintScene.hud();
+        const key = JSON.stringify(h);
+        if (key !== hudKey) {
+          hudKey = key;
+          setHud(h);
+        }
+      }
+
+      if (glide) {
+        glide.t = Math.min(1, glide.t + dt / 1.4);
+        const e = glide.t < 0.5 ? 4 * glide.t ** 3 : 1 - (-2 * glide.t + 2) ** 3 / 2;
+        camera.position.lerpVectors(glide.from, glide.to, e);
+        controls.target.lerpVectors(glide.fromT, glide.toT, e);
+        if (glide.t >= 1) glide = null;
+      }
       controls.update();
       renderer.render(scene, camera);
     };
@@ -516,6 +686,9 @@ const Trajectory3DViewer: React.FC<Trajectory3DViewerProps> = ({
       canvas.removeEventListener("pointercancel", endDrag);
       canvas.removeEventListener("dblclick", onDoubleClick);
       controls.dispose();
+      paintScene.dispose();
+      paintRef.current = null;
+      focusRef.current = null;
       model.dispose();
       envTarget.dispose();
       floorGeo.dispose();
@@ -542,9 +715,43 @@ const Trajectory3DViewer: React.FC<Trajectory3DViewerProps> = ({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  // --- Reach zone: for the sides being painted, or for the way the tool points at the waypoints ---
+  const faces = paint ? usedFaces(paint.strokes) : [];
+  const reachKey = JSON.stringify(
+    paint
+      ? { part: { ...paint.part, size: 0, z: 0 }, gun: paint.gun, faces }
+      : { roll: points?.[0]?.roll ?? TOOL_DOWN.rx, pitch: points?.[0]?.pitch ?? TOOL_DOWN.ry, yaw: points?.[0]?.yaw ?? TOOL_DOWN.rz, x: points?.[0]?.x ?? 0, y: points?.[0]?.y ?? -1 }
+  );
+  const reach = useMemo(() => {
+    const k = JSON.parse(reachKey);
+    if (k.part) return paintZone(k.part, k.gun, k.faces);
+    const aim = new THREE.Vector3(0, 0, 1).applyQuaternion(rotationOf(k)).applyAxisAngle(new THREE.Vector3(0, 0, 1), -Math.atan2(k.y, k.x));
+    return reachZone({ aims: [[aim]], length: 0, minZ: SAFE_LIMITS.minZ, maxZ: SAFE_LIMITS.maxZ });
+  }, [reachKey]);
+  const farMm = Math.round(Math.max(0, ...reach.map((r) => r.max)) * 100) * 10;
+  useEffect(() => {
+    const g = reachGroupRef.current;
+    if (!g) return;
+    disposeGroup(g);
+    buildReachZone(g, reach);
+  }, [reach]);
   useEffect(() => {
     if (reachGroupRef.current) reachGroupRef.current.visible = showReach;
   }, [showReach]);
+
+  // --- Paint job: part, gun and strokes ---
+  const saved = paint?.spray && paint.spray.length === points?.length ? { waypoints: points, spray: paint.spray } : null;
+  const paintKey = JSON.stringify([paint ?? null, saved]);
+  useEffect(() => {
+    paintRef.current?.setJob(paint ?? null, saved);
+    if (!paint) setHud(null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [paintKey]);
+  useEffect(() => {
+    if (painting && paint) focusRef.current?.(paint.part);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [painting, paint?.part.mount, paint?.part.rotation]);
+  useEffect(() => paintRef.current?.setSpeed(simSpeed), [simSpeed]);
 
   // --- Trajectory: waypoints + path, redrawn when the selected task changes ---
   const pointsKey = JSON.stringify(points ?? []);
@@ -562,7 +769,7 @@ const Trajectory3DViewer: React.FC<Trajectory3DViewerProps> = ({
     if (!group) return;
     disposeGroup(group);
 
-    if (!points?.length) return;
+    if (!points?.length || painting) return; // paint mode draws its own path
 
     const vecs = points.map((p) => new THREE.Vector3(p.x, p.y, p.z));
 
@@ -614,7 +821,7 @@ const Trajectory3DViewer: React.FC<Trajectory3DViewerProps> = ({
       }
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [pointsKey, invalidKey, sel]);
+  }, [pointsKey, invalidKey, sel, painting]);
 
   // --- Draft point: ghost marker, drop line to the floor, dashed link from the last waypoint ---
   const lastPoint = points?.length ? points[points.length - 1] : null;
@@ -708,7 +915,7 @@ const Trajectory3DViewer: React.FC<Trajectory3DViewerProps> = ({
           fontWeight: 600,
           background: "rgba(255,255,255,0.85)",
           border: "1px solid #e5e7eb",
-          color: live ? "#047857" : "#6b7280",
+          color: live && !drawable ? "#047857" : "#6b7280",
           pointerEvents: "none",
         }}
       >
@@ -717,10 +924,10 @@ const Trajectory3DViewer: React.FC<Trajectory3DViewerProps> = ({
             width: 8,
             height: 8,
             borderRadius: 999,
-            background: live ? "#10b981" : "#9ca3af",
+            background: live && !drawable ? "#10b981" : "#9ca3af",
           }}
         />
-        {live ? "Live · UR10e" : "Offline · idle pose"}
+        {hud && hud.state !== "idle" ? "Simulation" : drawable ? "Paint preview" : live ? "Live · UR10e" : painting ? "Offline · paint preview" : "Offline · idle pose"}
       </div>
 
       <div className="absolute right-2.5 top-2.5 z-10 flex gap-1.5">
@@ -728,7 +935,7 @@ const Trajectory3DViewer: React.FC<Trajectory3DViewerProps> = ({
         type="button"
         onClick={() => setShowReach((v) => !v)}
         aria-pressed={showReach}
-        title={`${showReach ? "Hide" : "Show"} the safe reach zone (${SAFE_LIMITS.maxRadius * 1000} mm from the base)`}
+        title={`${showReach ? "Hide" : "Show"} the space the arm reaches ${paint ? "to paint the drawn sides" : "with the tool turned like this"}`}
         className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium shadow-sm ${
           showReach ? "border-indigo-200 bg-indigo-50/90 text-indigo-700" : "border-gray-200 bg-white/90 text-gray-500 hover:bg-white"
         }`}
@@ -746,6 +953,39 @@ const Trajectory3DViewer: React.FC<Trajectory3DViewerProps> = ({
         {fullscreen ? "Exit" : onPointsChange ? "Full screen · edit" : "Full screen"}
       </button>
       </div>
+
+      {painting && hud && (
+        <>
+          {drawable && (
+            <PaintToolbar
+              tool={tool}
+              onTool={chooseTool}
+              canUndo={strokeUndoCount > 0}
+              onUndo={undoStroke}
+              canClear={paint.strokes.length > 0}
+              onClear={() => {
+                lineOpen.current = false;
+                commitStrokes([]);
+              }}
+            />
+          )}
+          <PaintReadout hud={hud} part={paint.part} target={paint.gun.target} color={paint.gun.color} />
+          {noGunSignal && (
+            <div role="status" className="absolute bottom-20 left-1/2 z-10 w-[min(26rem,calc(100%-1.5rem))] -translate-x-1/2 rounded-xl border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-900 shadow-sm">
+              The robot bridge is running an old version, so live spraying and glue use are not shown. Restart <code>rtde_test.py</code>.
+            </div>
+          )}
+          <PaintPlayer
+            hud={hud}
+            ready={paint.strokes.some((s) => s.length > 1)}
+            speed={simSpeed}
+            onPlay={() => paintRef.current?.play()}
+            onPause={() => paintRef.current?.pause()}
+            onReset={() => paintRef.current?.reset()}
+            onSpeed={setSimSpeed}
+          />
+        </>
+      )}
 
       {editing && (
         <div className="absolute left-1/2 top-2.5 z-10 flex -translate-x-1/2 flex-wrap items-center justify-center gap-2 rounded-xl border border-gray-200 bg-white/95 px-3 py-2 text-xs text-gray-600 shadow-sm">
@@ -836,7 +1076,7 @@ const Trajectory3DViewer: React.FC<Trajectory3DViewerProps> = ({
         </div>
       )}
 
-      {fullscreen && footer && (
+      {fullscreen && footer && !painting && (
         <div className="absolute bottom-10 left-1/2 z-10 max-w-[50%] -translate-x-1/2 rounded-lg bg-white/95 px-3 py-1.5 text-xs shadow-sm">{footer}</div>
       )}
 
@@ -857,7 +1097,7 @@ const Trajectory3DViewer: React.FC<Trajectory3DViewerProps> = ({
           fontSize: 11,
           color: "#6b7280",
           pointerEvents: "none",
-          display: "flex",
+          display: painting ? "none" : "flex",
           gap: 10,
         }}
       >
@@ -866,28 +1106,24 @@ const Trajectory3DViewer: React.FC<Trajectory3DViewerProps> = ({
         <span><b style={{ color: "#f97316" }}>━</b> tool path</span>
         {draftPoint && <span><b style={{ color: draftInvalid ? "#ef4444" : "#f59e0b" }}>●</b> new point</span>}
         {editing && sel !== null && <span><b style={{ color: "#3b82f6" }}>●</b> selected</span>}
-        {showReach && <span><b style={{ color: "#6366f1" }}>◌</b> safe reach {SAFE_LIMITS.maxRadius * 1000} mm</span>}
+        {showReach && <span><b style={{ color: "#6366f1" }}>◌</b> {paint ? "can be painted" : "arm reach"} up to {farMm} mm</span>}
       </div>
     </div>
   );
 };
 
 /**
- * Faded "wall" showing where waypoints are allowed (same limits as the safety checks):
- * a dome of radius maxRadius around the base, cut at maxZ, plus the keep-out zone around the base.
+ * Faded "wall" around the space the arm reaches (see lib/paint/reach), with the space that is too close to the base in red.
  * Built in the UR base frame (metres, Z up).
  */
-function buildReachZone(): THREE.Group {
-  const { maxRadius: R, minRadius, maxZ } = SAFE_LIMITS;
-  const group = new THREE.Group();
-  group.name = "reachZone";
+function buildReachZone(group: THREE.Group, rings: ReachRing[]) {
+  if (rings.length < 2) return;
   const WALL = 0x6366f1;
-  const topZ = Math.min(maxZ, R);
-  const thetaTop = Math.acos(topZ / R); // polar angle where the dome is cut by the height limit
+  const profile = rings.map((r) => new THREE.Vector2(r.max, r.z));
 
-  // Translucent shell. SphereGeometry is Y-up: rotate so its pole points along base Z.
+  // LatheGeometry turns around Y: rotate so that its axis is the base Z axis
   const shell = new THREE.Mesh(
-    new THREE.SphereGeometry(R, 72, 24, 0, Math.PI * 2, thetaTop, Math.PI / 2 - thetaTop),
+    new THREE.LatheGeometry(profile, 72),
     new THREE.MeshBasicMaterial({ color: WALL, transparent: true, opacity: 0.045, side: THREE.DoubleSide, depthWrite: false })
   );
   shell.rotation.x = Math.PI / 2;
@@ -895,54 +1131,41 @@ function buildReachZone(): THREE.Group {
   group.add(shell);
 
   const lineMat = new THREE.LineBasicMaterial({ color: WALL, transparent: true, opacity: 0.22, depthWrite: false });
-  const circle = (r: number, z: number, n = 96) =>
+  const line = (pts: THREE.Vector3[], mat: THREE.Material) => {
+    const l = new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), mat);
+    if (mat instanceof THREE.LineDashedMaterial) l.computeLineDistances();
+    group.add(l);
+  };
+  const circle = (r: number, z: number, n = 128) =>
     Array.from({ length: n + 1 }, (_, i) => {
       const a = (i / n) * Math.PI * 2;
       return new THREE.Vector3(r * Math.cos(a), r * Math.sin(a), z);
     });
 
-  // Latitude rings (every 200 mm of height) and meridians: make the wall readable from any angle
-  for (let z = 0.2; z < topZ - 0.01; z += 0.2) {
-    group.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(circle(Math.sqrt(R * R - z * z), z)), lineMat));
-  }
-  group.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(circle(Math.sqrt(R * R - topZ * topZ), topZ)), lineMat)); // height limit
+  // Rings (every 200 mm of height) and meridians: make the wall readable from any angle
+  rings.forEach((r, i) => {
+    if (i && (i % 4 === 0 || i === rings.length - 1)) line(circle(r.max, r.z), lineMat);
+  });
   for (let k = 0; k < 16; k++) {
     const a = (k / 16) * Math.PI * 2;
-    const pts: THREE.Vector3[] = [];
-    for (let i = 0; i <= 24; i++) {
-      const phi = (i / 24) * (Math.PI / 2 - thetaTop); // elevation from the floor up to the cut
-      pts.push(new THREE.Vector3(R * Math.cos(phi) * Math.cos(a), R * Math.cos(phi) * Math.sin(a), R * Math.sin(phi)));
-    }
-    group.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), lineMat));
+    line(rings.map((r) => new THREE.Vector3(r.max * Math.cos(a), r.max * Math.sin(a), r.z)), lineMat);
   }
 
-  // Boundary on the floor: dashed, a bit stronger
-  const floorRing = new THREE.Line(
-    new THREE.BufferGeometry().setFromPoints(circle(R, 0.002, 160)),
-    new THREE.LineDashedMaterial({ color: WALL, dashSize: 0.03, gapSize: 0.02, transparent: true, opacity: 0.6 })
-  );
-  floorRing.computeLineDistances();
-  group.add(floorRing);
-
-  // Keep-out zone around the base column (too close = error)
+  // Seen from above on the floor: the widest reach, and the space around the base that is too close
+  const far = Math.max(...rings.map((r) => r.max)), near = Math.min(...rings.map((r) => r.min));
+  line(circle(far, 0.002, 160), new THREE.LineDashedMaterial({ color: WALL, dashSize: 0.03, gapSize: 0.02, transparent: true, opacity: 0.6 }));
   const keepOut = new THREE.Mesh(
-    new THREE.CircleGeometry(minRadius, 64),
+    new THREE.CircleGeometry(near, 64),
     new THREE.MeshBasicMaterial({ color: 0xef4444, transparent: true, opacity: 0.07, side: THREE.DoubleSide, depthWrite: false })
   );
   keepOut.position.z = 0.0015;
   group.add(keepOut);
-  const keepOutRing = new THREE.Line(
-    new THREE.BufferGeometry().setFromPoints(circle(minRadius, 0.002, 64)),
-    new THREE.LineDashedMaterial({ color: 0xef4444, dashSize: 0.02, gapSize: 0.015, transparent: true, opacity: 0.45 })
-  );
-  keepOutRing.computeLineDistances();
-  group.add(keepOutRing);
+  line(circle(near, 0.002, 64), new THREE.LineDashedMaterial({ color: 0xef4444, dashSize: 0.02, gapSize: 0.015, transparent: true, opacity: 0.45 }));
 
   group.traverse((o) => {
     o.castShadow = false;
     o.receiveShadow = false;
   });
-  return group;
 }
 
 function ToolbarToggle({ active, onClick, title, children }: { active: boolean; onClick: () => void; title?: string; children: React.ReactNode }) {

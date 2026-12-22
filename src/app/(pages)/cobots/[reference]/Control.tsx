@@ -42,6 +42,10 @@ import Trajectory3DViewer from "@/components/Trajectory3DViewer";
 import { KpiSummary } from "./types";
 import { API_CONFIG } from "@/configs";
 import { useCobotSocket } from "@/hooks/useCobotSocket";
+import { formatVolume } from "@/lib/paint/deposit";
+import { prepareStart } from "@/lib/paint/approach";
+import { glueNeeded, type PaintJob } from "@/lib/paint/plan";
+import type { GlueTank } from "@/hooks/useGlue";
 
 // Types
 interface TrajectoryPoint {
@@ -57,6 +61,7 @@ interface Trajectory {
   id: number;
   name: string;
   configuration: TrajectoryPoint[];
+  paint?: PaintJob | null;
   cobotReference?: string;
   createdAt?: Date;
   updatedAt?: Date;
@@ -80,6 +85,8 @@ interface ControlProps {
   setStatus: (status: string) => void;
   startRealTimeUpdates: () => void;
   stopRealTimeUpdates: () => void;
+  tanks?: GlueTank[];
+  onOpenGlue: () => void;
 }
 
 const safeNumber = (val: any) =>
@@ -95,6 +102,8 @@ const Control = ({
   setStatus,
   startRealTimeUpdates,
   stopRealTimeUpdates,
+  tanks,
+  onOpenGlue,
 }: ControlProps) => {
   const [selectedTask, setSelectedTask] = useState<string | null>(null);
   const [showTaskDropdown, setShowTaskDropdown] = useState<boolean>(false);
@@ -110,6 +119,7 @@ const Control = ({
   const [trajStartTime, setTrajStartTime] = useState<number | null>(null);
   const [trajEndTime, setTrajEndTime] = useState<number | null>(null);
   const [trajDuration, setTrajDuration] = useState<number | null>(null);
+  const [glueUsed, setGlueUsed] = useState<number | null>(null); // litres, measured by the bridge
 
   // Live duration timer for updating the Duration field
   const [liveDuration, setLiveDuration] = useState<number | null>(null);
@@ -193,13 +203,16 @@ const Control = ({
         setTrajStartTime(data.start_time);
         setTrajEndTime(null);
         setTrajDuration(null);
+        setGlueUsed(null);
         runningTrajectoryRef.current = true;
       };
       const onTrajectoryEnd = (data: {
         start_time: number;
         end_time: number;
         duration: number;
+        glue_used?: number | null;
       }) => {
+        setGlueUsed(data.glue_used ?? null);
         setTrajStartTime(data.start_time);
         setTrajEndTime(data.end_time);
         setTrajDuration(data.duration);
@@ -232,7 +245,8 @@ const Control = ({
       // Listen for stop event to save KPI as well
       socket.on(
         "trajectory_stopped",
-        (data: { start_time: number; end_time: number; duration: number }) => {
+        (data: { start_time: number; end_time: number; duration: number; glue_used?: number | null }) => {
+          setGlueUsed(data.glue_used ?? null);
           setTrajStartTime(data.start_time);
           setTrajEndTime(data.end_time);
           setTrajDuration(data.duration);
@@ -300,6 +314,26 @@ const Control = ({
       setError("Please select a task before starting the robot.");
       return;
     }
+    // A paint job starts with the arm in the exact shape it was checked for, wherever the arm is now
+    const job = trajectories.find((t) => t.name === selectedTask);
+    let approach: { from: number[]; route: number[][] } | null = null;
+    if (job?.paint && robotStatus !== "paused") {
+      const pose = livePoseRef.current;
+      if (!pose || Date.now() - (pose.receivedAt ?? 0) > 2000) {
+        setError("The position of the robot is not known. Check that the robot is on and connected, then press Start again.");
+        return;
+      }
+      if (!pose.approach) {
+        setError("Restart the robot bridge (rtde_test.py): the running version cannot bring the arm to the start of a paint job safely.");
+        return;
+      }
+      const ready = prepareStart(job.paint.part, job.configuration, pose.q);
+      if ("problem" in ready) {
+        setError(ready.problem);
+        return;
+      }
+      approach = { from: pose.q, route: ready.route };
+    }
     try {
       setTrajStartTime(Date.now() / 1000); // fallback until socket event arrives
       setTrajEndTime(null);
@@ -308,7 +342,7 @@ const Control = ({
       // Set the setpoints for the selected trajectory before starting!
       const trajectory = trajectories.find((t) => t.name === selectedTask);
       if (trajectory && trajectory.configuration) {
-        sendSetpoints(trajectory.configuration);
+        sendSetpoints(trajectory.configuration, trajectory.paint, approach);
       }
 
       start();
@@ -415,7 +449,7 @@ const Control = ({
     // Optionally set setpoints immediately when selecting a trajectory
     const trajectory = trajectories.find((t) => t.id === trajectoryId);
     if (trajectory && trajectory.configuration) {
-      sendSetpoints(trajectory.configuration);
+      sendSetpoints(trajectory.configuration, trajectory.paint);
     } else {
       setError("Selected trajectory has no configuration.");
       return;
@@ -488,6 +522,13 @@ const Control = ({
     ? trajectories.find((t) => t.name === selectedTask)
     : undefined;
 
+  // Glue the selected job needs, against what is left in its tank
+  const paint = selectedTrajectory?.paint;
+  const needed = selectedTrajectory && paint ? glueNeeded(selectedTrajectory.configuration, paint) : 0;
+  const tank = paint ? tanks?.find((t) => t.color === paint.gun.color.toLowerCase()) : undefined;
+  const shortOfGlue = !!tank && tank.remaining < needed;
+  const glueDeleted = !!paint && !!tanks && !tank;
+
   const durationText = (() => {
     if (trajDuration !== null) return formatDuration(trajDuration);
     if (trajStartTime) return formatDuration(liveDuration ?? 0);
@@ -542,6 +583,35 @@ const Control = ({
             >
               <RefreshCw className={reconnecting ? "animate-spin" : ""} />
               {reconnecting ? "Reconnecting…" : "Try reconnecting"}
+            </Button>
+          </AlertDescription>
+        </Alert>
+      )}
+
+      {glueDeleted && robotStatus !== "running" && (
+        <Alert className="border-warning/50 bg-warning/10 lg:col-span-3 [&>svg]:text-warning-foreground">
+          <Droplets />
+          <AlertTitle>The glue of this job is not on the Glue page</AlertTitle>
+          <AlertDescription className="flex flex-wrap items-center justify-between gap-3">
+            <span>The job can run, but its glue will not be taken off any tank. Create the glue again, or edit the trajectory and choose another one.</span>
+            <Button size="sm" variant="outline" className="bg-background" onClick={onOpenGlue}>
+              Open Glue
+            </Button>
+          </AlertDescription>
+        </Alert>
+      )}
+
+      {tank && shortOfGlue && robotStatus !== "running" && (
+        <Alert className="border-warning/50 bg-warning/10 lg:col-span-3 [&>svg]:text-warning-foreground">
+          <Droplets />
+          <AlertTitle>Not enough {tank.name} for this job</AlertTitle>
+          <AlertDescription className="flex flex-wrap items-center justify-between gap-3">
+            <span>
+              It needs about {formatVolume(needed)} and{" "}
+              {tank.configured ? `the tank has ${formatVolume(tank.remaining)} left.` : "no glue has been recorded for this tank yet."}
+            </span>
+            <Button size="sm" variant="outline" className="bg-background" onClick={onOpenGlue}>
+              Refill glue
             </Button>
           </AlertDescription>
         </Alert>
@@ -618,12 +688,13 @@ const Control = ({
         </div>
 
         <div className="relative flex-1 bg-muted/30 p-4">
-          <div className="relative h-80 overflow-hidden rounded-lg border bg-background sm:h-96 md:h-[28rem]">
+          <div className="relative h-80 overflow-hidden rounded-lg border bg-background sm:h-96 md:h-[34rem]">
             <Trajectory3DViewer
               points={selectedTrajectory?.configuration || []}
               livePoseRef={livePoseRef}
+              paint={selectedTrajectory?.paint}
             />
-            <div className="pointer-events-none absolute bottom-3 left-3 flex max-w-[60%] flex-wrap gap-2">
+            <div className="pointer-events-none absolute left-3 top-12 flex max-w-[60%] flex-wrap gap-2">
               <span
                 className={cn(
                   "inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium capitalize shadow-sm backdrop-blur",
@@ -786,6 +857,14 @@ const Control = ({
                   {trajEndTime ? formatDate(trajEndTime) : "—"}
                 </dd>
               </div>
+              {glueUsed !== null && (
+                <div className="flex items-center justify-between gap-4">
+                  <dt className="flex items-center gap-1.5 text-muted-foreground">
+                    <Droplets className="size-3.5" /> Glue used
+                  </dt>
+                  <dd className="font-semibold tabular-nums">{formatVolume(glueUsed)}</dd>
+                </div>
+              )}
               {kpiSummary?.totalSprayingTime && (
                 <div className="flex items-center justify-between gap-4 border-t pt-2">
                   <dt className="flex items-center gap-1.5 text-muted-foreground">

@@ -1,806 +1,270 @@
-import React, { useState, useEffect } from "react";
-import {
-  Activity,
-  Clock,
-  Droplet,
-  FileDown,
-  Package,
-  Radio,
-  SprayCan,
-  Timer,
-} from "lucide-react";
-import {
-  BarChart,
-  LineChart,
-  XAxis,
-  YAxis,
-  CartesianGrid,
-  Tooltip,
-  ResponsiveContainer,
-  Bar,
-  Line,
-} from "recharts";
-import { cn } from "@/lib/utils";
-import { Button } from "@/components/ui/button";
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
-import { Skeleton } from "@/components/ui/skeleton";
-import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
+"use client";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import axios from "axios";
+import { ArrowDownRight, ArrowRight, ArrowUpRight, Clock, Droplet, FileDown, Package, PaintBucket, Timer } from "lucide-react";
 import { ErrorAlert } from "@/components/feedback/states";
-import { KpiSummary, Kpi } from "./types";
-import Report from "../../../../components/report/Report";
+import { TankBadge } from "@/components/glue/TankView";
+import { ChartCard, Spark, StackedBars, TrendArea, type Series } from "@/components/kpi/charts";
+import Report from "@/components/report/Report";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Skeleton } from "@/components/ui/skeleton";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { API_CONFIG } from "@/configs";
+import { useCurrentUser } from "@/hooks/use-current-user";
+import { tankState, type Glue } from "@/hooks/useGlue";
+import { ACTIVITY, ACTIVITY_SOFT, formatDuration, isPaintJob, jobSeconds, NO_COLOR, NO_COLOR_GREY, RANGES, spraySeconds, summarize, type Bucket, type Range } from "@/lib/kpi";
+import { glueName, withUsedColors, type GlueColor } from "@/lib/paint/colors";
+import { formatVolume } from "@/lib/paint/deposit";
+import type { Kpi } from "./types";
 
-interface User {
-  id: number;
-  name: string;
-  email: string;
-  role: "admin" | "operator";
-}
+const ml = (v: number) => formatVolume(v / 1000);
+const minutes = (v: number) => formatDuration(v * 60);
 
-interface KpiDashboardProps {
-  cobotReference: string;
-  kpiSummary: KpiSummary | null;
-  isGeneratingKpis: boolean;
-  startRealTimeUpdates: () => Promise<void>;
-  stopRealTimeUpdates: () => Promise<void>;
-}
+const glueSeries = (glues: GlueColor[]): Series<Bucket>[] =>
+  [...glues, { color: NO_COLOR, name: "Colour not recorded" }].map((c) => ({
+    key: c.color,
+    name: c.name,
+    color: c.color === NO_COLOR ? NO_COLOR_GREY : c.color,
+    value: (b) => b.colors[c.color] ?? 0,
+  }));
+const TIME_SERIES: Series<Bucket>[] = [
+  { key: "spraying", name: "Spraying", color: ACTIVITY, value: (b) => b.spraying },
+  { key: "moving", name: "Moving without spraying", color: ACTIVITY_SOFT, value: (b) => b.moving },
+];
+const PARTS_SERIES: Series<Bucket>[] = [{ key: "jobs", name: "Parts", color: ACTIVITY, value: (b) => b.jobs }];
+const PER_PART_SERIES: Series<Bucket>[] = [{ key: "perPart", name: "Glue per painted part", color: ACTIVITY, value: (b) => b.gluePerPart }];
 
-const KpiDashboard = ({
-  cobotReference = "UR-test",
-  ...props
-}: KpiDashboardProps) => {
-  const [activeTab, setActiveTab] = useState<string | null>(null);
-  const [data, setData] = useState<Kpi[]>([]);
-  const [isGeneratingKpis, setIsGeneratingKpis] = useState(false);
-  const [isLoading, setIsLoading] = useState(true);
+export default function KpiMonitoring({ cobotReference, glue, onOpenGlue }: { cobotReference: string; glue: Glue; onOpenGlue: () => void }) {
+  const [range, setRange] = useState<Range>("week");
+  const [data, setData] = useState<Kpi[] | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [showAll, setShowAll] = useState(false);
+  const [report, setReport] = useState(false);
+  const { user } = useCurrentUser();
 
-  const [showReportModal, setShowReportModal] = useState(false);
-  const [reportStart, setReportStart] = useState<string>("");
-  const [reportEnd, setReportEnd] = useState<string>("");
-
-  // --- State for Current User ---
-  const [currentUser, setCurrentUser] = useState<User | null>(null);
-
-  // Fetch KPI data
-  const fetchKpiData = async () => {
+  const load = useCallback(async () => {
     try {
-      setIsLoading(true);
-      const response = await fetch(
-        `${API_CONFIG.API_URL}/cobots/${cobotReference}/kpis`,
-        {
-          headers: {
-            Authorization: `Bearer ${localStorage.getItem("access_token")}`,
-          },
-        }
-      );
-      if (!response.ok) {
-        throw new Error(`Failed to fetch KPIs: ${response.statusText}`);
-      }
-      const kpiData = await response.json();
-      setData(kpiData);
-      setIsLoading(false);
-    } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : "Failed to fetch KPI data");
-      setIsLoading(false);
-    }
-  };
-
-  // --- Fetch Current User (for role) ---
-  useEffect(() => {
-    const token = localStorage.getItem("access_token");
-    if (!token) {
-      setCurrentUser(null);
-      return;
-    }
-    try {
-      const payload = JSON.parse(atob(token.split(".")[1]));
-      const userId = payload.sub;
-      fetch(`${API_CONFIG.API_URL}/users/${userId}`, {
-        headers: { Authorization: `Bearer ${token}` },
-      })
-        .then((res) => (res.ok ? res.json() : null))
-        .then((user: User | null) => {
-          if (user && (user.role === "admin" || user.role === "operator")) {
-            setCurrentUser(user);
-          } else {
-            setCurrentUser(null);
-          }
-        })
-        .catch(() => setCurrentUser(null));
+      const r = await axios.get<Kpi[]>(`${API_CONFIG.API_URL}/cobots/${cobotReference}/kpis`, {
+        headers: { Authorization: `Bearer ${localStorage.getItem("access_token")}` },
+      });
+      const sorted = r.data.sort((a, b) => new Date(a.startDate).getTime() - new Date(b.startDate).getTime());
+      setData(sorted);
+      setError(null);
     } catch {
-      setCurrentUser(null);
+      setError("Could not refresh the KPIs. Check that the backend is running.");
     }
-  }, []);
-
-  // Start real-time KPI updates
-  const startRealTimeUpdates = async () => {
-    try {
-      const response = await fetch(
-        `${API_CONFIG.API_URL}/cobots/${cobotReference}/kpis-real-time`,
-        {
-          headers: {
-            Authorization: `Bearer ${localStorage.getItem("access_token")}`,
-          },
-        }
-      );
-      if (!response.ok) {
-        throw new Error(
-          `Failed to start real-time updates: ${response.statusText}`
-        );
-      }
-      setIsGeneratingKpis(true);
-
-      // Set up polling to refresh data every 2 seconds
-      const intervalId = setInterval(fetchKpiData, 2000);
-      return () => clearInterval(intervalId);
-    } catch (err: unknown) {
-      setError(
-        err instanceof Error ? err.message : "Failed to start real-time updates"
-      );
-    }
-  };
-
-  // Stop real-time KPI updates
-  const stopRealTimeUpdates = async () => {
-    try {
-      const response = await fetch(
-        `${API_CONFIG.API_URL}/cobots/${cobotReference}/kpis-real-time/stop`,
-        {
-          headers: {
-            Authorization: `Bearer ${localStorage.getItem("access_token")}`,
-          },
-        }
-      );
-      if (!response.ok) {
-        throw new Error(
-          `Failed to stop real-time updates: ${response.statusText}`
-        );
-      }
-      setIsGeneratingKpis(false);
-    } catch (err: unknown) {
-      setError(
-        err instanceof Error ? err.message : "Failed to stop real-time updates"
-      );
-    }
-  };
-
-  useEffect(() => {
-    fetchKpiData();
-
-    return () => {
-      if (isGeneratingKpis) {
-        stopRealTimeUpdates();
-      }
-    };
-    // eslint-disable-next-line
   }, [cobotReference]);
 
-  // Handle time period button clicks
-  const handleTabClick = (tabName: string) => {
-    if (activeTab === tabName) {
-      setActiveTab(null);
-    } else {
-      setActiveTab(tabName);
-    }
-  };
+  // Always live: finished jobs show up within 10 s
+  useEffect(() => {
+    load();
+    const id = setInterval(() => document.visibilityState === "visible" && load(), 10_000);
+    return () => clearInterval(id);
+  }, [load]);
 
-  // Always sort the raw data by startDate ascending for charts
-  const sortedData = [...data].sort(
-    (a, b) => new Date(a.startDate).getTime() - new Date(b.startDate).getTime()
-  );
+  const s = useMemo(() => summarize(data ?? [], range), [data, range]);
+  const names = glue.data?.names ?? [];
+  const usedSeries = glueSeries(withUsedColors(names, s.jobs)).filter((c) => s.buckets.some((b) => c.value(b)));
+  const previous = RANGES.find((r) => r.value === range)!.previous;
+  const flow = s.now.sprayS > 0 ? `${formatVolume(s.now.glue / (s.now.sprayS / 60))}/min while spraying` : "No paint jobs yet";
+  const perJob = (t: { robotS: number; jobs: number }) => (t.jobs ? t.robotS / t.jobs : 0);
+  const recent = [...s.jobs].reverse();
 
-  // 1. Calculate total quantity of glue used
-  const totalGlueUsed = sortedData.reduce(
-    (sum, item) => sum + (item.quantityGlueUsed ?? 0),
-    0
-  );
-
-  // 2. Calculate total operating time
-  const totalOperatingTimeMinutes = sortedData.reduce((sum, item) => {
-    const start = new Date(item.startDate);
-    const end = new Date(item.endDate);
-    return sum + (end.getTime() - start.getTime()) / (1000 * 60);
-  }, 0);
-
-  // Format minutes into HH:MM:SS
-  const formatTime = (minutes: number): string => {
-    const hours = Math.floor(minutes / 60);
-    const mins = Math.floor(minutes % 60);
-    const secs = Math.floor((minutes % 1) * 60);
-    return `${hours.toString().padStart(2, "0")}:${mins
-      .toString()
-      .padStart(2, "0")}:${secs.toString().padStart(2, "0")}`;
-  };
-
-  // 3. Extract spraying time
-  const totalSprayingMinutes = sortedData.reduce((sum, item) => {
-    const sprayingSec =
-      typeof item.sprayingTime === "number" && !isNaN(item.sprayingTime)
-        ? item.sprayingTime
-        : 0;
-    return sum + sprayingSec / 60;
-  }, 0);
-
-  // 4. Calculate average time per piece
-  const avgTimePerPiece =
-    sortedData.length > 0 ? totalOperatingTimeMinutes / sortedData.length : 0;
-
-  // Function to group data by time period (day, month, year) or show all data
-  const getGroupedData = (periodType: string | null) => {
-    if (periodType === null) {
-      const operationTimeByDay: Record<string, number> = {};
-      sortedData.forEach((item) => {
-        const date = new Date(item.startDate).toLocaleDateString();
-        if (!operationTimeByDay[date]) {
-          operationTimeByDay[date] = 0;
-        }
-        const start = new Date(item.startDate);
-        const end = new Date(item.endDate);
-        operationTimeByDay[date] +=
-          (end.getTime() - start.getTime()) / (1000 * 60);
-      });
-
-      const operationTimeChartData = Object.keys(operationTimeByDay)
-        .sort((a, b) => new Date(a).getTime() - new Date(b).getTime())
-        .map((date) => ({
-          date,
-          minutes: operationTimeByDay[date],
-        }));
-
-      const glueUsageByDay: Record<string, number> = {};
-      sortedData.forEach((item) => {
-        const date = new Date(item.startDate).toLocaleDateString();
-        if (!glueUsageByDay[date]) {
-          glueUsageByDay[date] = 0;
-        }
-        glueUsageByDay[date] += item.quantityGlueUsed ?? 0;
-      });
-
-      const glueUsageChartData = Object.keys(glueUsageByDay)
-        .sort((a, b) => new Date(a).getTime() - new Date(b).getTime())
-        .map((date) => ({
-          date,
-          glueUsed: glueUsageByDay[date],
-        }));
-
-      return { operationTimeChartData, glueUsageChartData };
-    }
-
-    const operationTimeByPeriod: Record<string, number> = {};
-    const glueUsageByPeriod: Record<string, number> = {};
-
-    sortedData.forEach((item) => {
-      const date = new Date(item.startDate);
-      let periodKey: string;
-
-      if (periodType === "day") {
-        periodKey = date.toLocaleDateString();
-      } else if (periodType === "month") {
-        periodKey = `${date.getFullYear()}-${(date.getMonth() + 1)
-          .toString()
-          .padStart(2, "0")}`;
-      } else {
-        periodKey = date.getFullYear().toString();
-      }
-
-      if (!operationTimeByPeriod[periodKey]) {
-        operationTimeByPeriod[periodKey] = 0;
-        glueUsageByPeriod[periodKey] = 0;
-      }
-
-      const start = new Date(item.startDate);
-      const end = new Date(item.endDate);
-      operationTimeByPeriod[periodKey] +=
-        (end.getTime() - start.getTime()) / (1000 * 60);
-      glueUsageByPeriod[periodKey] += item.quantityGlueUsed ?? 0;
-    });
-
-    const sortFn = (a: string, b: string) => {
-      if (periodType === "year") {
-        return parseInt(a) - parseInt(b);
-      }
-      return new Date(a).getTime() - new Date(b).getTime();
-    };
-
-    const operationTimeChartData = Object.keys(operationTimeByPeriod)
-      .sort(sortFn)
-      .map((period) => ({
-        date: period,
-        minutes: operationTimeByPeriod[period],
-      }));
-
-    const glueUsageChartData = Object.keys(glueUsageByPeriod)
-      .sort(sortFn)
-      .map((period) => ({
-        date: period,
-        glueUsed: glueUsageByPeriod[period],
-      }));
-
-    return { operationTimeChartData, glueUsageChartData };
-  };
-
-  const { operationTimeChartData, glueUsageChartData } =
-    getGroupedData(activeTab);
-
-  const getEfficiencyData = (periodType: string | null) => {
-    if (periodType === null) {
-      return sortedData.map((item, index) => {
-        const start = new Date(item.startDate);
-        const end = new Date(item.endDate);
-        const operationTimeMin =
-          (end.getTime() - start.getTime()) / (1000 * 60);
-        const efficiency = Math.min(
-          100,
-          Math.max(
-            70,
-            100 - ((item.quantityGlueUsed ?? 0) / (operationTimeMin || 1)) * 10
-          )
-        );
-
-        return {
-          id: item.id,
-          date: new Date(item.startDate).toLocaleDateString(),
-          efficiency: parseFloat(efficiency.toFixed(1)),
-        };
-      });
-    }
-
-    const efficiencyByPeriod: Record<string, { total: number; count: number }> =
-      {};
-
-    sortedData.forEach((item) => {
-      const date = new Date(item.startDate);
-      let periodKey: string;
-
-      if (periodType === "day") {
-        periodKey = date.toLocaleDateString();
-      } else if (periodType === "month") {
-        periodKey = `${date.getFullYear()}-${(date.getMonth() + 1)
-          .toString()
-          .padStart(2, "0")}`;
-      } else {
-        periodKey = date.getFullYear().toString();
-      }
-
-      const start = new Date(item.startDate);
-      const end = new Date(item.endDate);
-      const operationTimeMin = (end.getTime() - start.getTime()) / (1000 * 60);
-      const efficiency = Math.min(
-        100,
-        Math.max(
-          70,
-          100 - ((item.quantityGlueUsed ?? 0) / (operationTimeMin || 1)) * 10
-        )
-      );
-
-      if (!efficiencyByPeriod[periodKey]) {
-        efficiencyByPeriod[periodKey] = { total: 0, count: 0 };
-      }
-
-      efficiencyByPeriod[periodKey].total += efficiency;
-      efficiencyByPeriod[periodKey].count += 1;
-    });
-
-    const sortFn = (a: string, b: string) => {
-      if (periodType === "year") {
-        return parseInt(a) - parseInt(b);
-      }
-      return new Date(a).getTime() - new Date(b).getTime();
-    };
-
-    return Object.keys(efficiencyByPeriod)
-      .sort(sortFn)
-      .map((period, index) => ({
-        id: index + 1,
-        date: period,
-        efficiency: Math.round(
-          efficiencyByPeriod[period].total / efficiencyByPeriod[period].count
-        ),
-      }));
-  };
-
-  const efficiencyData = getEfficiencyData(activeTab);
-
-  const totalGlueCapacity = 20;
-  const remainingGlue = totalGlueCapacity - totalGlueUsed;
-
-  const glueStatusData = [
-    { name: "Used", value: totalGlueUsed, color: "#14b8a6" },
-    { name: "Remaining", value: Math.max(0, remainingGlue), color: "#e2e8f0" },
-  ];
-
-  const getPeriodTitle = (baseTitle: string) => {
-    if (activeTab === null) {
-      return `${baseTitle}`;
-    }
-    return `${baseTitle} by ${
-      activeTab.charAt(0).toUpperCase() + activeTab.slice(1)
-    }`;
-  };
-
-  const currentDateTime = new Date(Date.now() + 60 * 60 * 1000)
-    .toISOString()
-    .replace("T", " ")
-    .slice(0, 19);
-
-  // Average glue used per piece, grouped by the selected period
-  const avgGlueData = (() => {
-    const glueUsageByPeriod: Record<string, number> = {};
-    const piecesByPeriod: Record<string, number> = {};
-    sortedData.forEach((item) => {
-      const date = new Date(item.startDate);
-      let periodKey: string;
-      if (activeTab === "day" || !activeTab) {
-        periodKey = date.toLocaleDateString();
-      } else if (activeTab === "month") {
-        periodKey = `${date.getFullYear()}-${(date.getMonth() + 1)
-          .toString()
-          .padStart(2, "0")}`;
-      } else {
-        periodKey = date.getFullYear().toString();
-      }
-      if (!glueUsageByPeriod[periodKey]) glueUsageByPeriod[periodKey] = 0;
-      if (!piecesByPeriod[periodKey]) piecesByPeriod[periodKey] = 0;
-      glueUsageByPeriod[periodKey] += item.quantityGlueUsed ?? 0;
-      piecesByPeriod[periodKey] += 1;
-    });
-    const sortFn = (a: string, b: string) => {
-      if (activeTab === "year") return parseInt(a) - parseInt(b);
-      return new Date(a).getTime() - new Date(b).getTime();
-    };
-    return Object.keys(glueUsageByPeriod)
-      .sort(sortFn)
-      .map((period) => ({
-        period,
-        avgGluePerPiece:
-          piecesByPeriod[period] > 0
-            ? glueUsageByPeriod[period] / piecesByPeriod[period]
-            : 0,
-        glueUsed: glueUsageByPeriod[period],
-        pieces: piecesByPeriod[period],
-      }));
-  })();
-
-  const glueUsedPct = Math.min(
-    100,
-    Math.max(0, (totalGlueUsed / totalGlueCapacity) * 100)
-  );
-
-  const stats = [
-    {
-      label: "Produced pieces",
-      value: String(sortedData.length),
-      icon: <Package />,
-    },
-    {
-      label: "Glue used",
-      value: `${totalGlueUsed.toFixed(2)} L`,
-      icon: <Droplet />,
-    },
-    {
-      label: "Operating time",
-      value: formatTime(totalOperatingTimeMinutes),
-      icon: <Clock />,
-    },
-    {
-      label: "Spray flow",
-      value: `${(totalGlueUsed / (totalOperatingTimeMinutes || 1)).toFixed(2)} L/min`,
-      icon: <Activity />,
-    },
-    {
-      label: "Spraying time",
-      value:
-        props.kpiSummary?.totalSprayingTime || formatTime(totalSprayingMinutes),
-      icon: <SprayCan />,
-    },
-    {
-      label: "Avg. time per piece",
-      value: formatTime(avgTimePerPiece),
-      icon: <Timer />,
-    },
-  ];
+  if (!data && !error) {
+    return (
+      <div className="space-y-6" aria-busy="true" aria-label="Loading KPIs">
+        <Skeleton className="h-9 w-80" />
+        <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+          {[0, 1, 2, 3].map((i) => <Skeleton key={i} className="h-40 rounded-xl" />)}
+        </div>
+        <Skeleton className="h-80 rounded-xl" />
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-6">
       {error && <ErrorAlert message={error} onDismiss={() => setError(null)} />}
 
-      {/* Toolbar */}
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <Tabs
-          value={activeTab ?? "all"}
-          onValueChange={(v) => setActiveTab(v === "all" ? null : v)}
-        >
-          <TabsList>
-            <TabsTrigger value="all">All</TabsTrigger>
-            <TabsTrigger value="day">Day</TabsTrigger>
-            <TabsTrigger value="month">Month</TabsTrigger>
-            <TabsTrigger value="year">Year</TabsTrigger>
+        <Tabs value={range} onValueChange={(v) => setRange(v as Range)}>
+          <TabsList aria-label="Period">
+            {RANGES.map((r) => (
+              <TabsTrigger key={r.value} value={r.value}>{r.label}</TabsTrigger>
+            ))}
           </TabsList>
         </Tabs>
-        <div className="flex flex-wrap items-center gap-2">
-          <span className="mr-1 hidden text-xs text-muted-foreground tabular-nums md:inline">
-            {currentDateTime}
-          </span>
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() =>
-              isGeneratingKpis ? stopRealTimeUpdates() : startRealTimeUpdates()
-            }
-          >
-            {isGeneratingKpis ? (
-              <>
-                <span className="size-2 animate-pulse rounded-full bg-success" />
-                Stop live updates
-              </>
-            ) : (
-              <>
-                <Radio /> Live updates
-              </>
-            )}
-          </Button>
-          {currentUser?.role === "admin" && (
-            <Button size="sm" onClick={() => setShowReportModal(true)}>
+        <div className="flex items-center gap-3">
+          {!error && (
+            <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
+              <span className="size-2 rounded-full bg-success motion-safe:animate-pulse" /> Updates by itself
+            </span>
+          )}
+          {user?.role === "admin" && (
+            <Button size="sm" variant="outline" onClick={() => setReport(true)}>
               <FileDown /> Export PDF
             </Button>
           )}
         </div>
       </div>
 
-      {/* KPI stats */}
-      <div className="grid grid-cols-2 gap-4 md:grid-cols-3 xl:grid-cols-6">
-        {stats.map((s) => (
-          <Card key={s.label} className="p-4">
-            <div className="flex items-center justify-between text-muted-foreground [&_svg]:size-4">
-              <span className="text-xs font-medium">{s.label}</span>
-              {s.icon}
-            </div>
-            {isLoading && data.length === 0 ? (
-              <Skeleton className="mt-3 h-7 w-20" />
-            ) : (
-              <div className="mt-2 text-xl font-semibold tabular-nums tracking-tight">
-                {s.value}
-              </div>
-            )}
-          </Card>
-        ))}
+      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        <StatTile icon={<Package />} label="Parts" value={s.now.jobs.toLocaleString()} note={`${s.now.paintJobs} painted`} now={s.now.jobs} before={s.before?.jobs} previous={previous} trend={s.buckets.map((b) => b.jobs)} />
+        <StatTile icon={<Droplet />} label="Glue used" value={formatVolume(s.now.glue)} note={flow} now={s.now.glue} before={s.before?.glue} previous={previous} trend={s.buckets.map((b) => b.glue)} />
+        <StatTile icon={<Clock />} label="Robot time" value={formatDuration(s.now.robotS)} note={`${formatDuration(s.now.sprayS)} spraying`} now={s.now.robotS} before={s.before?.robotS} previous={previous} trend={s.buckets.map((b) => b.spraying + b.moving)} />
+        <StatTile icon={<Timer />} label="Average time per part" value={formatDuration(perJob(s.now))} note="Start to finish" now={perJob(s.now)} before={s.before ? perJob(s.before) : undefined} previous={previous} trend={s.buckets.map((b) => (b.jobs ? (b.spraying + b.moving) / b.jobs : 0))} />
       </div>
 
-      {/* Glue tank */}
-      <Card className="p-4">
-        <div className="mb-2 flex items-center justify-between text-sm">
-          <span className="font-medium">Glue tank</span>
-          <span className="text-muted-foreground tabular-nums">
-            {Math.max(0, remainingGlue).toFixed(2)} L of {totalGlueCapacity} L
-            remaining
-          </span>
-        </div>
-        <div className="h-2 overflow-hidden rounded-full bg-muted">
-          <div
-            className={cn(
-              "h-full rounded-full transition-all",
-              glueUsedPct > 85 ? "bg-destructive" : "bg-primary"
-            )}
-            style={{ width: `${100 - glueUsedPct}%` }}
-          />
-        </div>
-      </Card>
-
-      {/* Charts */}
-      <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
-        <ChartCard
-          title={getPeriodTitle("Operation time")}
-          description="Minutes of robot operation"
-          empty={operationTimeChartData.length === 0}
-        >
-          <BarChart data={operationTimeChartData}>
-            <CartesianGrid vertical={false} stroke={GRID} />
-            <XAxis dataKey="date" {...AXIS} />
-            <YAxis {...AXIS} width={40} />
-            <Tooltip
-              {...TOOLTIP}
-              formatter={(value: number) => [
-                `${value.toFixed(2)} min`,
-                "Operation time",
-              ]}
-            />
-            <Bar dataKey="minutes" fill={C.blue} radius={[4, 4, 0, 0]} maxBarSize={48} />
-          </BarChart>
+      <div className="grid gap-6 lg:grid-cols-3">
+        <ChartCard className="lg:col-span-2" title="Glue used by colour" description="Millilitres sprayed" legend={usedSeries} empty={!usedSeries.length && "No glue was sprayed in this period"}>
+          <StackedBars data={s.buckets} series={usedSeries} format={ml} />
         </ChartCard>
+        <GlueLevels glue={glue} onOpenGlue={onOpenGlue} />
 
-        <ChartCard
-          title={getPeriodTitle("Glue usage")}
-          description="Litres of glue sprayed"
-          empty={glueUsageChartData.length === 0}
-        >
-          <BarChart data={glueUsageChartData}>
-            <CartesianGrid vertical={false} stroke={GRID} />
-            <XAxis dataKey="date" {...AXIS} />
-            <YAxis {...AXIS} width={40} />
-            <Tooltip
-              {...TOOLTIP}
-              formatter={(value: number) => [`${value.toFixed(2)} L`, "Glue used"]}
-            />
-            <Bar dataKey="glueUsed" fill={C.teal} radius={[4, 4, 0, 0]} maxBarSize={48} />
-          </BarChart>
+        <ChartCard title="Robot time" description="Minutes of operation" legend={TIME_SERIES} empty={!s.now.jobs && "No jobs in this period"}>
+          <StackedBars data={s.buckets} series={TIME_SERIES} format={minutes} />
         </ChartCard>
-
-        <ChartCard
-          title={getPeriodTitle("Efficiency")}
-          description="Estimated efficiency, %"
-          empty={efficiencyData.length === 0}
-        >
-          <LineChart data={efficiencyData}>
-            <CartesianGrid vertical={false} stroke={GRID} />
-            <XAxis dataKey="date" {...AXIS} />
-            <YAxis domain={[60, 100]} {...AXIS} width={40} />
-            <Tooltip
-              {...TOOLTIP}
-              formatter={(value: number) => [`${value}%`, "Efficiency"]}
-            />
-            <Line
-              type="monotone"
-              dataKey="efficiency"
-              stroke={C.green}
-              strokeWidth={2}
-              dot={{ r: 3, strokeWidth: 0, fill: C.green }}
-              activeDot={{ r: 5 }}
-            />
-          </LineChart>
+        <ChartCard title="Parts" description="Jobs run, stopped ones included" empty={!s.now.jobs && "No jobs in this period"}>
+          <StackedBars data={s.buckets} series={PARTS_SERIES} whole format={(v) => v.toLocaleString()} />
         </ChartCard>
-
-        <ChartCard
-          title="Glue per piece"
-          description="Average litres used per piece"
-          empty={avgGlueData.length === 0}
-        >
-          <LineChart data={avgGlueData}>
-            <CartesianGrid vertical={false} stroke={GRID} />
-            <XAxis dataKey="period" {...AXIS} />
-            <YAxis domain={["auto", "auto"]} {...AXIS} width={40} />
-            <Tooltip
-              {...TOOLTIP}
-              formatter={(value: number) => [
-                `${value.toFixed(2)} L`,
-                "Avg glue / piece",
-              ]}
-            />
-            <Line
-              type="monotone"
-              dataKey="avgGluePerPiece"
-              stroke={C.amber}
-              strokeWidth={2}
-              dot={{ r: 3, strokeWidth: 0, fill: C.amber }}
-              activeDot={{ r: 5 }}
-            />
-          </LineChart>
+        <ChartCard title="Glue per part" description="Average millilitres per painted part" empty={!s.now.paintJobs && "No parts were painted in this period"}>
+          <TrendArea data={s.buckets} series={PER_PART_SERIES} format={ml} />
         </ChartCard>
       </div>
 
-      {/* Recent activity */}
       <Card>
-        <CardHeader className="pb-4">
-          <CardTitle className="text-base">Recent activity</CardTitle>
-          <CardDescription>The last four completed operations</CardDescription>
+        <CardHeader className="flex-row items-center justify-between space-y-0 pb-4">
+          <div className="space-y-1">
+            <CardTitle className="text-base">Recent jobs</CardTitle>
+            <CardDescription>{s.now.jobs} in this period</CardDescription>
+          </div>
+          {recent.length > 6 && (
+            <Button variant="ghost" size="sm" onClick={() => setShowAll((v) => !v)}>
+              {showAll ? "Show fewer" : "Show all"}
+            </Button>
+          )}
         </CardHeader>
         <CardContent>
-          {sortedData.length === 0 ? (
-            <p className="py-6 text-center text-sm text-muted-foreground">
-              No operations recorded yet.
-            </p>
+          {recent.length === 0 ? (
+            <p className="py-6 text-center text-sm text-muted-foreground">No jobs in this period.</p>
           ) : (
-            <ol className="relative space-y-4 border-l pl-6">
-              {sortedData
-                .slice(-4)
-                .reverse()
-                .map((item) => {
-                  const operationTime = (
-                    (new Date(item.endDate).getTime() -
-                      new Date(item.startDate).getTime()) /
-                    (1000 * 60)
-                  ).toFixed(1);
-                  return (
-                    <li key={item.id} className="relative">
-                      <span className="absolute -left-[31px] top-0.5 flex size-4 items-center justify-center rounded-full border-2 border-background bg-primary" />
-                      <div className="text-sm">
-                        <span className="font-medium">Operation #{item.id}</span>
-                        <span className="text-muted-foreground">
-                          {" "}
-                          · {(item.quantityGlueUsed ?? 0).toFixed(2)} L of glue
-                          over {operationTime} min
-                        </span>
-                      </div>
-                      <div className="text-xs text-muted-foreground">
-                        {new Date(item.createdAt).toLocaleString()}
-                      </div>
-                    </li>
-                  );
-                })}
-            </ol>
+            <div className="max-h-[28rem] overflow-auto rounded-lg border">
+              <Table>
+                <TableHeader>
+                  <TableRow className="hover:bg-transparent">
+                    <TableHead className="pl-4">Started</TableHead>
+                    <TableHead>Glue</TableHead>
+                    <TableHead className="text-right">Amount</TableHead>
+                    <TableHead className="text-right">Spraying</TableHead>
+                    <TableHead className="pr-4 text-right">Robot time</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {(showAll ? recent : recent.slice(0, 6)).map((k) => (
+                    <TableRow key={k.id}>
+                      <TableCell className="whitespace-nowrap pl-4 font-medium">
+                        {new Date(k.startDate).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })}
+                      </TableCell>
+                      <TableCell className="text-muted-foreground">
+                        {isPaintJob(k) ? (
+                          <span className="flex items-center gap-2">
+                            <span className="size-3 shrink-0 rounded-full border border-black/15" style={{ background: k.glueColor ?? NO_COLOR_GREY }} />
+                            {glueName(k.glueColor, names)}
+                          </span>
+                        ) : (
+                          "None, movement only"
+                        )}
+                      </TableCell>
+                      <TableCell className="text-right tabular-nums">{isPaintJob(k) ? formatVolume(k.quantityGlueUsed!) : "—"}</TableCell>
+                      <TableCell className="text-right tabular-nums">{isPaintJob(k) ? formatDuration(spraySeconds(k)) : "—"}</TableCell>
+                      <TableCell className="pr-4 text-right tabular-nums">{formatDuration(jobSeconds(k))}</TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            </div>
           )}
         </CardContent>
       </Card>
 
-      {/* Report dialog */}
-      <Report
-        open={showReportModal}
-        onClose={() => setShowReportModal(false)}
-        kpiData={sortedData}
-        kpiSummary={props.kpiSummary}
-        startDate={reportStart}
-        endDate={reportEnd}
-        onDateChange={(start, end) => {
-          setReportStart(start);
-          setReportEnd(end);
-        }}
-        cobotReference={cobotReference}
-      />
+      {report && <Report jobs={data ?? []} glue={glue.data} cobotReference={cobotReference} onClose={() => setReport(false)} />}
     </div>
   );
-};
+}
 
-// --- Chart styling shared by every chart on this tab ---
-const C = {
-  teal: "#0d9488",
-  blue: "#2563eb",
-  green: "#16a34a",
-  amber: "#d97706",
-};
-const GRID = "#e4e4e7";
-const AXIS = {
-  tickLine: false,
-  axisLine: false,
-  tick: { fontSize: 12, fill: "#71717a" },
-  tickMargin: 8,
-} as const;
-const TOOLTIP = {
-  cursor: { fill: "rgba(0,0,0,0.04)" },
-  contentStyle: {
-    borderRadius: 8,
-    border: "1px solid #e4e4e7",
-    boxShadow: "0 4px 12px rgba(0,0,0,0.08)",
-    fontSize: 12,
-  },
-  labelStyle: { fontWeight: 600, marginBottom: 4 },
-};
-
-function ChartCard({
-  title,
-  description,
-  empty,
-  children,
-}: {
-  title: string;
-  description: string;
-  empty?: boolean;
-  children: React.ReactElement;
+function StatTile({ icon, label, value, note, now, before, previous, trend }: {
+  icon: React.ReactNode;
+  label: string;
+  value: string;
+  note: string;
+  now: number;
+  before?: number;
+  previous: string | null;
+  trend: number[];
 }) {
+  const change = before ? Math.round(((now - before) / before) * 100) : null;
+  const Arrow = !change ? ArrowRight : change > 0 ? ArrowUpRight : ArrowDownRight;
   return (
-    <Card>
-      <CardHeader className="pb-2">
-        <CardTitle className="text-base">{title}</CardTitle>
-        <CardDescription>{description}</CardDescription>
-      </CardHeader>
-      <CardContent className="h-72 pt-2">
-        {empty ? (
-          <div className="flex h-full items-center justify-center rounded-lg border border-dashed text-sm text-muted-foreground">
-            No data for this period
+    <Card className="flex flex-col p-5">
+      <div className="flex items-center gap-2 text-sm text-muted-foreground">
+        <span className="flex size-7 items-center justify-center rounded-lg bg-muted text-foreground [&_svg]:size-4">{icon}</span>
+        {label}
+      </div>
+      <div className="mt-3 text-2xl font-semibold tracking-tight">{value}</div>
+      <div className="mt-0.5 text-xs text-muted-foreground">{note}</div>
+      <div className="mt-auto pt-4">
+        <Spark values={trend} />
+        {previous && (
+          <div className="mt-2 flex items-center gap-1 text-xs text-muted-foreground">
+            {change === null ? (
+              `No data for ${previous}`
+            ) : (
+              <>
+                <Arrow className="size-3.5" />
+                <span className="font-medium text-foreground">{change > 0 ? "+" : ""}{change}%</span> vs {previous}
+              </>
+            )}
           </div>
-        ) : (
-          <ResponsiveContainer width="100%" height="100%">
-            {children}
-          </ResponsiveContainer>
         )}
-      </CardContent>
+      </div>
     </Card>
   );
 }
 
-export default KpiDashboard;
+function GlueLevels({ glue, onOpenGlue }: { glue: Glue; onOpenGlue: () => void }) {
+  return (
+    <Card className="flex flex-col">
+      <CardHeader className="space-y-1 pb-3">
+        <CardTitle className="text-base">Glue remaining</CardTitle>
+        <CardDescription>Level of each tank now</CardDescription>
+      </CardHeader>
+      <CardContent className="flex flex-1 flex-col gap-4">
+        {!glue.data &&
+          (glue.failed ? <p className="text-sm text-muted-foreground">The glue levels could not be loaded.</p> : <Skeleton className="h-48" />)}
+        {glue.data?.tanks.map((t) => {
+          const state = tankState(t);
+          const pct = Math.round((t.remaining / t.capacity) * 100);
+          return (
+            <div key={t.color}>
+              <div className="mb-1.5 flex items-center gap-2 text-sm">
+                <span className="font-medium">{t.name}</span>
+                {state !== "ok" && <TankBadge state={state} />}
+                <span className="ml-auto text-xs text-muted-foreground tabular-nums">
+                  <span className="text-sm font-semibold text-foreground">{formatVolume(t.remaining)}</span> of {formatVolume(t.capacity)}
+                </span>
+              </div>
+              <div role="meter" aria-label={`${t.name} level`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={pct} className="h-2.5 overflow-hidden rounded-full bg-muted ring-1 ring-inset ring-black/5">
+                <div className="h-full rounded-full shadow-[inset_0_0_0_1px_rgb(0_0_0/0.12)] transition-[width] duration-700" style={{ width: `${pct}%`, background: t.color }} />
+              </div>
+            </div>
+          );
+        })}
+        <Button variant="outline" size="sm" className="mt-auto w-full" onClick={onOpenGlue}>
+          <PaintBucket /> Refill glue
+        </Button>
+      </CardContent>
+    </Card>
+  );
+}

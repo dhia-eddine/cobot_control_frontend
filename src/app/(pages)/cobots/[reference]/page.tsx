@@ -3,7 +3,7 @@ import { useState, useEffect, useRef } from "react";
 import { useParams } from "next/navigation";
 import Link from "next/link";
 import axios from "axios";
-import { ArrowLeft, Gauge, Network, Route, Sliders } from "lucide-react";
+import { ArrowLeft, Droplets, Gauge, Network, Route, Sliders } from "lucide-react";
 import cobotImg from "@/lib/images/cobot_img.png";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -18,6 +18,8 @@ import { Cobot, Trajectory, KpiSummary } from "./types";
 import Control from "./Control";
 import KpiMonitoring from "./KpiMonitoring";
 import Trajectories from "./Trajectories";
+import GluePage from "./GluePage";
+import { tankState, useGlue } from "@/hooks/useGlue";
 import { API_CONFIG } from "@/configs";
 
 const CobotDetails = () => {
@@ -29,6 +31,8 @@ const CobotDetails = () => {
   const [kpiSummary, setKpiSummary] = useState<KpiSummary | null>(null);
   const [trajectories, setTrajectories] = useState<Trajectory[]>([]);
   const [activeTab, setActiveTab] = useState<string>("control");
+  const glue = useGlue(cobotReference);
+  const glueAlerts = glue.data?.tanks.filter((t) => ["low", "empty"].includes(tankState(t))).length ?? 0;
   const [status, setStatus] = useState<string>("Running");
   const [loading, setLoading] = useState<boolean>(true);
   const [error, setError] = useState<string | null>(null);
@@ -46,7 +50,7 @@ const CobotDetails = () => {
   // Allow deep links such as /cobots/UR-10?tab=kpi
   useEffect(() => {
     const tab = new URLSearchParams(window.location.search).get("tab");
-    if (tab === "control" || tab === "kpi" || tab === "trajectories") {
+    if (tab === "control" || tab === "kpi" || tab === "trajectories" || tab === "glue") {
       setActiveTab(tab);
     }
   }, []);
@@ -302,7 +306,7 @@ const CobotDetails = () => {
       )}
 
       <Tabs value={activeTab} onValueChange={setActiveTab}>
-        <TabsList className="h-10">
+        <TabsList className="h-10 max-w-full justify-start overflow-x-auto [scrollbar-width:none]">
           <TabsTrigger value="control" className="px-4">
             <Sliders /> Control
           </TabsTrigger>
@@ -314,6 +318,14 @@ const CobotDetails = () => {
             <span className="ml-1 rounded-full bg-muted-foreground/15 px-1.5 text-[11px] tabular-nums">
               {trajectories.length}
             </span>
+          </TabsTrigger>
+          <TabsTrigger value="glue" className="px-4">
+            <Droplets /> Glue
+            {glueAlerts > 0 && (
+              <span className="ml-1 rounded-full bg-warning px-1.5 text-[11px] text-warning-foreground tabular-nums" title={`${glueAlerts} to refill`}>
+                {glueAlerts}
+              </span>
+            )}
           </TabsTrigger>
         </TabsList>
 
@@ -327,6 +339,8 @@ const CobotDetails = () => {
             status={status}
             setStatus={setStatus}
             startRealTimeUpdates={startRealTimeUpdates}
+            tanks={glue.data?.tanks}
+            onOpenGlue={() => setActiveTab("glue")}
             stopRealTimeUpdates={stopRealTimeUpdates}
           />
         </TabsContent>
@@ -334,10 +348,8 @@ const CobotDetails = () => {
         <TabsContent value="kpi" className="mt-6">
           <KpiMonitoring
             cobotReference={cobotReference}
-            kpiSummary={kpiSummary}
-            isGeneratingKpis={isGeneratingKpis}
-            startRealTimeUpdates={startRealTimeUpdates}
-            stopRealTimeUpdates={stopRealTimeUpdates}
+            glue={glue}
+            onOpenGlue={() => setActiveTab("glue")}
           />
         </TabsContent>
 
@@ -348,6 +360,10 @@ const CobotDetails = () => {
             handleSelectTask={handleSelectTask}
             onDeleteTrajectory={handleDeleteTrajectory}
           />
+        </TabsContent>
+
+        <TabsContent value="glue" className="mt-6">
+          <GluePage glue={glue} trajectories={trajectories} cobotReference={cobotReference} />
         </TabsContent>
       </Tabs>
     </div>
