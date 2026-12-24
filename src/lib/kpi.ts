@@ -23,8 +23,15 @@ export const isPaintJob = (k: Kpi) => k.quantityGlueUsed != null;
 /** Seconds with the gun on. For plain moves the bridge stores the whole duration there, so those do not count. */
 export const spraySeconds = (k: Kpi) => (isPaintJob(k) ? k.sprayingTime ?? 0 : 0);
 
+/** Jobs from before outcomes were recorded count as completed. */
+export const isCompleted = (k: Kpi) => (k.outcome ?? "completed") === "completed";
+
 export interface Totals {
+  /** All jobs, and those that ran to the end: only these made a part. */
   jobs: number;
+  parts: number;
+  /** Seconds of the completed jobs. */
+  partsS: number;
   paintJobs: number;
   /** Litres. */
   glue: number;
@@ -33,9 +40,13 @@ export interface Totals {
 }
 
 export function totals(jobs: Kpi[]): Totals {
-  const t: Totals = { jobs: jobs.length, paintJobs: 0, glue: 0, robotS: 0, sprayS: 0 };
+  const t: Totals = { jobs: jobs.length, parts: 0, partsS: 0, paintJobs: 0, glue: 0, robotS: 0, sprayS: 0 };
   for (const k of jobs) {
     if (isPaintJob(k)) t.paintJobs++;
+    if (isCompleted(k)) {
+      t.parts++;
+      t.partsS += jobSeconds(k);
+    }
     t.glue += k.quantityGlueUsed ?? 0;
     t.robotS += jobSeconds(k);
     t.sprayS += spraySeconds(k);
@@ -48,6 +59,7 @@ export interface Bucket {
   label: string;
   title: string;
   jobs: number;
+  parts: number;
   /** Minutes. */
   spraying: number;
   moving: number;
@@ -88,6 +100,7 @@ export function summarizeSpan(all: Kpi[], start: Date, end: Date, unit?: "hour" 
       label: format(t, short),
       title: format(t, long),
       jobs: s.jobs,
+      parts: s.parts,
       spraying: s.sprayS / 60,
       moving: Math.max(0, s.robotS - s.sprayS) / 60,
       glue: s.glue * 1000,

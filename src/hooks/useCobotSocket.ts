@@ -1,10 +1,10 @@
-import { useEffect, useRef, useState } from "react";
-import { io, Socket } from "socket.io-client";
-
-// Address of the Python robot bridge (rtde_test.py), not the robot's IP.
-// Set NEXT_PUBLIC_SOCKET_URL in .env.local to change it.
-const SOCKET_URL =
-  process.env.NEXT_PUBLIC_SOCKET_URL || "http://localhost:5000";
+"use client";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { io, type Socket } from "socket.io-client";
+import { API_CONFIG } from "@/configs";
+import type { Condition, JobStatus } from "@/lib/robot-state";
+import { getToken, setJobRunning } from "@/lib/session";
+import type { Waypoint } from "@/lib/trajectory/patterns";
 
 /** Live sample from the bridge's "robot_pose" event (UR base frame, meters / radians). */
 export type RobotPose = {
@@ -16,217 +16,253 @@ export type RobotPose = {
   t: number; // bridge timestamp (s)
   /** Spray gun during a paint run: on/off and an id that changes with every run. */
   gun?: { on: boolean; run: number };
-  /** The bridge can bring the arm to the start of a job (older versions cannot). */
-  approach?: boolean;
   receivedAt?: number; // browser time (ms), set on arrival
 };
 
-type RobotState = {
-  timestamp: number;
-  robot_mode: any;
-  safety_mode: any;
-  actual_q: any;
-  actual_TCP_pose: any;
-  actual_TCP_speed: any;
-  actual_TCP_force: any;
-  speed_scaling: any;
-  runtime_state: any;
-  robot_status_bits: any;
-  safety_status_bits: any;
-};
+/** The job in progress. Times are browser times (ms). */
+export interface RunningJob {
+  name: string | null;
+  startedBy: string;
+  startedAt: number;
+  /** Point the arm is moving to, from 1; 0 while it is still on its way to the start. */
+  point: number;
+  count: number;
+}
 
-export function useCobotSocket({
-  onState,
-  onStatus,
-  onError,
-}: {
-  onState?: (state: RobotState) => void;
-  onStatus?: (status: any) => void;
-  onError?: (error: any) => void;
-}) {
+export type Outcome = "completed" | "stopped" | "failed";
+export interface FinishedJob {
+  name: string | null;
+  outcome: Outcome;
+  startedAt: number;
+  endedAt: number;
+  /** Litres; null for plain moves. */
+  glueUsed: number | null;
+  /** False when the job waits on the bridge because the database was not available; null when there was nothing to save. */
+  saved: boolean | null;
+}
+
+/**
+ * connecting = first try, or lost and trying again. refused = the bridge said no, trying again would not help.
+ * outdated = an older bridge is running, which does not know who is signed in or which robot is meant.
+ */
+export type Link = "connecting" | "connected" | "refused" | "outdated";
+
+export interface JobRequest {
+  name: string;
+  points: Waypoint[];
+  /** For the glue measurement of a paint job. */
+  paint?: { spray: boolean[]; gun: { flow: number; color: string } } | null;
+  /** Joint poses to drive through before the first point, planned from the pose `from`. */
+  approach?: { from: number[]; route: number[][] } | null;
+}
+
+type Command = "start" | "stop" | "pause" | "power_on" | "power_off" | "brake_release" | "recover_protective_stop" | "set_setpoints";
+interface Reply {
+  ok: boolean;
+  message: string | null;
+}
+interface BridgeJob {
+  name: string | null;
+  started_by: string;
+  start_time: number;
+  now: number;
+  point: number;
+  count: number;
+}
+
+/** Older than this, the robot counts as not reachable. */
+const POSE_TIMEOUT = 1500;
+const HELLO_TIMEOUT = 4000;
+/** Stopping may take the bridge some seconds when the robot answers slowly. */
+const REPLY_TIMEOUT = 12_000;
+
+const toRunningJob = (j: BridgeJob): RunningJob => ({
+  name: j.name,
+  startedBy: j.started_by,
+  startedAt: Date.now() - (j.now - j.start_time) * 1000, // the clocks of the two computers may differ
+  point: j.point,
+  count: j.count,
+});
+
+/**
+ * The connection to one robot through the bridge. `cobotReference` as it is stored, not URL-encoded.
+ * @param onJobEnd called once for every job that ends, whoever started it
+ */
+export function useCobotSocket(cobotReference: string, onJobEnd?: (job: FinishedJob) => void) {
   const socketRef = useRef<Socket | null>(null);
   const livePoseRef = useRef<RobotPose | null>(null);
-  const [socketStatus, setSocketStatus] = useState<string | null>(null);
-  const [reconnectAttempts, setReconnectAttempts] = useState(0);
-  const [isConnected, setIsConnected] = useState(false);
+  const onJobEndRef = useRef(onJobEnd);
+  useEffect(() => {
+    onJobEndRef.current = onJobEnd;
+  });
+
+  const [link, setLink] = useState<Link>("connecting");
+  const [linkProblem, setLinkProblem] = useState<string | null>(null);
+  const [status, setStatus] = useState<JobStatus>("stopped");
+  const [job, setJob] = useState<RunningJob | null>(null);
+  const [lastJob, setLastJob] = useState<FinishedJob | null>(null);
+  const [condition, setCondition] = useState<Condition | null>(null);
+  const [rawState, setRawState] = useState<Record<string, unknown> | null>(null);
+  const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    const socket = io(SOCKET_URL, {
-      reconnectionAttempts: 5,
-      reconnectionDelay: 1000,
-      timeout: 10000,
+    const socket = io(API_CONFIG.SOCKET_URL, {
+      // Asked again at every attempt, so that signing in again is enough to get back in
+      auth: (send) => send({ token: getToken(), cobot: cobotReference }),
+      reconnectionDelayMax: 4000,
+      timeout: 10_000,
       transports: ["websocket", "polling"],
     });
-
-    (window as any).__COBOT_SOCKET_INSTANCE = socket;
     socketRef.current = socket;
+    let hello: ReturnType<typeof setTimeout> | undefined;
+    let current: RunningJob | null = null; // the state, readable in the handlers
+    const show = (next: RunningJob | null) => {
+      current = next;
+      setJob(next);
+    };
+    const lose = () => {
+      clearTimeout(hello);
+      livePoseRef.current = null;
+      setCondition(null);
+    };
 
     socket.on("connect", () => {
-      setSocketStatus("connected");
-      setIsConnected(true);
-      setReconnectAttempts(0);
-      onStatus?.({ status: "connected" });
+      hello = setTimeout(() => {
+        setLink("outdated");
+        setLinkProblem("An old version of the robot bridge is running. Restart it: python examples\\rtde_test.py");
+      }, HELLO_TIMEOUT);
     });
-
-    socket.on("disconnect", (_reason) => {
-      setSocketStatus("disconnected");
-      setIsConnected(false);
-      onStatus?.({ status: "disconnected" });
-    });
-
-    socket.on("connect_error", (error) => {
-      const attempts = reconnectAttempts + 1;
-      setReconnectAttempts(attempts);
-      setSocketStatus("connection_error");
-      setIsConnected(false);
-
-      const errorMsg = {
-        message: `Connection error: ${error.message}. Make sure the robot server is running at ${SOCKET_URL}`,
-        attempt: attempts,
-      };
-      onError?.(errorMsg);
-      if (attempts >= 5) socket.disconnect();
-    });
-
-    socket.on("robot_state", (data: RobotState) => {
-      onState?.(data);
-    });
-
-    // ~20 Hz joint stream for the 3D digital twin. Stored in a ref (not state)
-    // so it never re-renders the page; the 3D viewer reads it every frame.
-    socket.on("robot_pose", (data: RobotPose) => {
-      livePoseRef.current = { ...data, receivedAt: Date.now() };
+    socket.on("bridge_info", (info: { status: JobStatus; job: BridgeJob | null }) => {
+      clearTimeout(hello);
+      setLink("connected");
+      setLinkProblem(null);
+      setStatus(info.status);
+      show(info.job && toRunningJob(info.job));
     });
     socket.on("disconnect", () => {
-      livePoseRef.current = null;
+      lose();
+      setLink("connecting");
+      setLinkProblem("The connection to the robot bridge was lost. Trying again…");
+    });
+    socket.on("connect_error", (e: Error & { data?: { code?: string } }) => {
+      lose();
+      // Not active = the bridge itself refused, so it will not be tried again
+      if (socket.active) {
+        setLink("connecting");
+        setLinkProblem(`The robot bridge does not answer at ${API_CONFIG.SOCKET_URL}. Check that it is running.`);
+      } else {
+        setLink("refused");
+        setLinkProblem(e.message);
+      }
     });
 
-    socket.on("robot_status", (data) => {
-      setSocketStatus(data.status);
-      onStatus?.(data);
+    // ~20 Hz joint stream for the 3D digital twin. Stored in a ref (not state) so it never re-renders the page;
+    // the 3D viewer reads it every frame. Only a change of condition is worth a render.
+    socket.on("robot_pose", (data: RobotPose) => {
+      livePoseRef.current = { ...data, receivedAt: Date.now() };
+      setCondition((c) =>
+        c && c.robotMode === data.robot_mode && c.safetyMode === data.safety_mode && c.runtimeState === data.runtime_state
+          ? c
+          : { robotMode: data.robot_mode, safetyMode: data.safety_mode, runtimeState: data.runtime_state }
+      );
     });
+    const watch = setInterval(() => {
+      const at = livePoseRef.current?.receivedAt;
+      if (at && Date.now() - at > POSE_TIMEOUT) {
+        livePoseRef.current = null;
+        setCondition(null);
+      }
+    }, 500);
 
-    socket.on("robot_error", (data) => {
-      onError?.(data);
+    socket.on("robot_status", (data: { status: JobStatus }) => setStatus(data.status));
+    socket.on("robot_state", setRawState);
+    socket.on("robot_error", (data: { message: string }) => setError(data.message));
+    socket.on("trajectory_start", (data: BridgeJob) => {
+      setError(null);
+      show(toRunningJob(data));
     });
-
-    socket.on("error", (error) => {
-      onError?.({ message: `Socket error: ${error}` });
-    });
+    socket.on("job_progress", (p: { point: number; count: number }) => current && show({ ...current, ...p }));
+    const end = (data: { outcome: Outcome; duration: number; glue_used: number | null; kpi_saved: boolean | null }) => {
+      const endedAt = Date.now();
+      const finished: FinishedJob = {
+        name: current?.name ?? null,
+        outcome: data.outcome,
+        startedAt: endedAt - data.duration * 1000,
+        endedAt,
+        glueUsed: data.glue_used,
+        saved: data.kpi_saved,
+      };
+      show(null);
+      setLastJob(finished);
+      onJobEndRef.current?.(finished);
+    };
+    socket.on("trajectory_end", end);
+    socket.on("trajectory_stopped", end);
 
     return () => {
+      clearInterval(watch);
+      clearTimeout(hello);
       socket.disconnect();
+      livePoseRef.current = null;
+      setLink("connecting");
+      setLinkProblem(null);
+      setStatus("stopped");
+      setJob(null);
+      setLastJob(null);
+      setCondition(null);
+      setRawState(null);
+      setError(null);
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [reconnectAttempts]);
+  }, [cobotReference]);
 
-  function start() {
-    if (!socketRef.current?.connected) {
-      onError?.({ message: "Cannot start - not connected to robot server" });
-      return;
+  const busy = link === "connected" && status !== "stopped";
+  useEffect(() => {
+    setJobRunning(busy);
+    return () => setJobRunning(false);
+  }, [busy]);
+
+  /** Sends a command and waits for the bridge to confirm it. A failure is shown through `error`. */
+  const send = useCallback(async (command: Command, data?: unknown): Promise<boolean> => {
+    const socket = socketRef.current;
+    let reply: Reply;
+    if (!socket?.connected) {
+      reply = { ok: false, message: "Not connected to the robot bridge." };
+    } else {
+      try {
+        reply = await socket.timeout(REPLY_TIMEOUT).emitWithAck(command, data ?? null);
+      } catch {
+        reply = { ok: false, message: "The robot bridge did not confirm the command." };
+      }
     }
-    socketRef.current.emit("start");
-  }
-
-  function stop() {
-    if (!socketRef.current?.connected) {
-      onError?.({ message: "Cannot stop - not connected to robot server" });
-      return;
+    if (!reply.ok) {
+      const message = reply.message ?? "The command failed.";
+      // The bridge says so itself when the robot does not answer it
+      const urgent = command === "stop" && !/emergency stop/i.test(message) ? " Use the emergency stop button of the robot if it is still moving." : "";
+      setError(message + urgent);
     }
-    socketRef.current.emit("stop");
-  }
+    return reply.ok;
+  }, []);
 
-  function pause() {
-    if (!socketRef.current?.connected) {
-      onError?.({ message: "Cannot pause - not connected to robot server" });
-      return;
-    }
-    socketRef.current.emit("pause");
-  }
-
-  function powerOn() {
-    if (!socketRef.current?.connected) {
-      onError?.({ message: "Cannot power on - not connected to robot server" });
-      return;
-    }
-    socketRef.current.emit("power_on");
-  }
-
-  function powerOff() {
-    if (!socketRef.current?.connected) {
-      onError?.({
-        message: "Cannot power off - not connected to robot server",
+  const start = useCallback(
+    async ({ name, points, paint, approach }: JobRequest) => {
+      const accepted = await send("set_setpoints", {
+        name,
+        setpoints: points.map((p) => [p.x, p.y, p.z, p.roll, p.pitch, p.yaw]),
+        paint: paint ? { spray: paint.spray, flow_ml_min: paint.gun.flow, color: paint.gun.color } : null,
+        approach: approach ?? null,
       });
-      return;
-    }
-    socketRef.current.emit("power_off");
-  }
+      return accepted && send("start");
+    },
+    [send]
+  );
 
-  function brakeRelease() {
-    if (!socketRef.current?.connected) {
-      onError?.({
-        message: "Cannot brake release - not connected to robot server",
-      });
-      return;
-    }
-    socketRef.current.emit("brake_release");
-  }
+  const reconnect = useCallback(() => {
+    setLink("connecting");
+    setLinkProblem(null);
+    socketRef.current?.disconnect().connect();
+  }, []);
 
-  function reconnect() {
-    if (socketRef.current) {
-      socketRef.current.disconnect();
-      socketRef.current.connect();
-      setReconnectAttempts(0);
-    }
-  }
-
-  function sendSetpoints(
-    points: {
-      x: number;
-      y: number;
-      z: number;
-      roll: number;
-      pitch: number;
-      yaw: number;
-    }[],
-    /** Paint job of this trajectory: the bridge uses it to measure glue use for the KPIs. */
-    paint?: { spray: boolean[]; gun: { flow: number; color: string } } | null,
-    /** Joint poses to drive through before the first point, planned from the pose `from`. */
-    approach?: { from: number[]; route: number[][] } | null
-  ) {
-    if (!socketRef.current?.connected) {
-      onError?.({
-        message: "Cannot set setpoints - not connected to robot server",
-      });
-      return;
-    }
-    const setpoints = points.map((pt) => [
-      pt.x,
-      pt.y,
-      pt.z,
-      pt.roll,
-      pt.pitch,
-      pt.yaw,
-    ]);
-    socketRef.current.emit("set_setpoints", {
-      setpoints,
-      paint: paint ? { spray: paint.spray, flow_ml_min: paint.gun.flow, color: paint.gun.color } : null,
-      approach: approach ?? null,
-    });
-  }
-
-  return {
-    start,
-    stop,
-    pause,
-    sendSetpoints,
-    reconnect,
-    socketStatus,
-    isConnected: isConnected,
-    powerOn,
-    powerOff,
-    brakeRelease,
-    socket: socketRef.current,
-    livePoseRef,
-  };
+  return { link, linkProblem, status, job, lastJob, condition, rawState, error, setError, livePoseRef, send, start, reconnect };
 }
+
+export type CobotSocket = ReturnType<typeof useCobotSocket>;

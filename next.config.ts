@@ -17,12 +17,11 @@ const nextConfig: NextConfig = {
     return [
       {
         source: "/",
-        destination: "/signin",
-        permanent: true,
+        destination: "/cobots", // or the sign-in page, see SessionGuard
+        permanent: false,
       },
     ];
   },
-  /* config options here */
 };
 
 export default nextConfig;

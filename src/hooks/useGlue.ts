@@ -1,8 +1,7 @@
 "use client";
 import { useCallback, useEffect, useState } from "react";
-import axios from "axios";
+import api from "@/app/services/api";
 import type { Kpi } from "@/app/(pages)/cobots/[reference]/types";
-import { API_CONFIG } from "@/configs";
 import type { GlueColor } from "@/lib/paint/colors";
 
 /** Volumes are litres. */
@@ -62,17 +61,15 @@ export function tankState(t: GlueTank): TankState {
   return t.remaining / t.capacity < LOW_LEVEL ? "low" : "ok";
 }
 
-const headers = () => ({ Authorization: `Bearer ${localStorage.getItem("access_token")}` });
-
 /** Glue levels of a cobot, refreshed every 10 s while the page is visible. */
 export function useGlue(cobotReference: string) {
-  const url = `${API_CONFIG.API_URL}/cobots/${cobotReference}/glue`;
+  const url = `/cobots/${cobotReference}/glue`;
   const [data, setData] = useState<GlueOverview | null>(null);
   const [failed, setFailed] = useState(false);
 
   const reload = useCallback(async () => {
     try {
-      const r = await axios.get<GlueOverview>(url, { headers: headers() });
+      const r = await api.get<GlueOverview>(url);
       setData(r.data);
       setFailed(false);
     } catch {
@@ -92,25 +89,25 @@ export function useGlue(cobotReference: string) {
   }, [reload]);
 
   const detail = useCallback(
-    async (color: string) => (await axios.get<GlueDetail>(`${url}/${color.slice(1)}`, { headers: headers() })).data,
+    async (color: string) => (await api.get<GlueDetail>(`${url}/${color.slice(1)}`)).data,
     [url]
   );
 
   /** These throw an axios error when refused. */
   const create = async (form: GlueForm & { color: string }) => {
-    const r = await axios.post<GlueOverview>(url, form, { headers: headers() });
+    const r = await api.post<GlueOverview>(url, form);
     setData(r.data);
   };
   const update = async (color: string, form: GlueForm) => {
-    const r = await axios.put<GlueOverview>(`${url}/${color.slice(1)}`, form, { headers: headers() });
+    const r = await api.put<GlueOverview>(`${url}/${color.slice(1)}`, form);
     setData(r.data);
   };
   const remove = async (color: string) => {
-    const r = await axios.delete<GlueOverview>(`${url}/${color.slice(1)}`, { headers: headers() });
+    const r = await api.delete<GlueOverview>(`${url}/${color.slice(1)}`);
     setData(r.data);
   };
   const refill = async (color: string, amount: number) => {
-    const r = await axios.post<GlueOverview>(`${url}/${color.slice(1)}/refill`, { amount }, { headers: headers() });
+    const r = await api.post<GlueOverview>(`${url}/${color.slice(1)}/refill`, { amount });
     setData(r.data);
   };
 

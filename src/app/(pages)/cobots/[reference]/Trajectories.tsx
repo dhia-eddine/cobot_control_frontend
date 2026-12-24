@@ -1,9 +1,8 @@
 "use client";
 import Link from "next/link";
-import axios from "axios";
-import { Eye, Loader2, Pencil, Plus, Route, SprayCan, Trash2 } from "lucide-react";
+import { Eye, Loader2, Pencil, Play, Plus, Route, SprayCan, Trash2 } from "lucide-react";
 import { useState } from "react";
-import { API_CONFIG } from "@/configs";
+import api, { errorMessage } from "@/app/services/api";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import {
@@ -39,8 +38,11 @@ import { EmptyState, ErrorAlert } from "@/components/feedback/states";
 interface TrajectoriesProps {
   cobotReference: string;
   trajectories: Trajectory[];
-  handleSelectTask: (trajectoryId: number, name: string) => void;
-  onDeleteTrajectory: (id: number) => void;
+  /** False while a job is running: the next one cannot be chosen yet. */
+  canRun: boolean;
+  /** Opens the Control tab with this trajectory chosen; the arm does not move yet. */
+  onRun: (id: number) => void;
+  onDeleted: (id: number) => void;
 }
 
 const formatDate = (d?: string | Date | null) =>
@@ -54,7 +56,9 @@ const formatDate = (d?: string | Date | null) =>
 const Trajectories = ({
   cobotReference,
   trajectories,
-  onDeleteTrajectory,
+  canRun,
+  onRun,
+  onDeleted,
 }: TrajectoriesProps) => {
   const [deletingId, setDeletingId] = useState<number | null>(null);
   const [pending, setPending] = useState<Trajectory | null>(null);
@@ -64,17 +68,10 @@ const Trajectories = ({
     setDeletingId(id);
     setDeleteError(null);
     try {
-      await axios.delete(
-        `${API_CONFIG.API_URL}/cobots/${cobotReference}/trajectories/${id}`,
-        {
-          headers: {
-            Authorization: `Bearer ${localStorage.getItem("access_token")}`,
-          },
-        }
-      );
-      onDeleteTrajectory(id);
+      await api.delete(`/cobots/${cobotReference}/trajectories/${id}`);
+      onDeleted(id);
     } catch (err) {
-      setDeleteError("Failed to delete trajectory. Please try again.");
+      setDeleteError(errorMessage(err, "Failed to delete trajectory. Please try again."));
       console.error("Error deleting trajectory:", err);
     } finally {
       setDeletingId(null);
@@ -153,6 +150,17 @@ const Trajectories = ({
                       {formatDate(trajectory.updatedAt)}
                     </TableCell>
                     <TableCell className="whitespace-nowrap pr-4 text-right">
+                      <Button
+                        variant="ghost"
+                        size="icon-sm"
+                        className="text-success hover:bg-success/10 hover:text-success"
+                        onClick={() => onRun(trajectory.id)}
+                        disabled={!canRun}
+                        aria-label={`Run ${trajectory.name}`}
+                        title="Run: opens it in the Control tab"
+                      >
+                        <Play />
+                      </Button>
                       <Button
                         variant="ghost"
                         size="icon-sm"

@@ -2,7 +2,6 @@
 
 import { useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
-import axios from "axios";
 import {
   Eye,
   MoreHorizontal,
@@ -16,7 +15,7 @@ import CreateUserModal from "@/components/users/CreateUserModal";
 import EditUserModal from "@/components/users/EditUserModal";
 import UserDetailsModal from "@/components/users/UserDetailsModal";
 import { RoleBadge } from "@/components/users/role-badge";
-import { API_CONFIG } from "@/configs";
+import api, { errorMessage, errorStatus } from "@/app/services/api";
 import { getInitials } from "@/hooks/use-current-user";
 import { PageHeader } from "@/components/page-header";
 import { PaginationBar } from "@/components/pagination-bar";
@@ -94,10 +93,6 @@ const UserManagement = () => {
   const limit = isMobile ? 4 : 8;
 
   useEffect(() => {
-    if (!localStorage.getItem("access_token")) {
-      router.push("/signin");
-      return;
-    }
     fetchUsers();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [router, page, limit]);
@@ -105,24 +100,17 @@ const UserManagement = () => {
   const fetchUsers = async () => {
     try {
       setLoading(true);
-      const response = await axios.get<PaginationResponse>(
-        `${API_CONFIG.API_URL}/users?page=${page}&limit=${limit}`,
-        {
-          headers: {
-            Authorization: `Bearer ${localStorage.getItem("access_token")}`,
-          },
-        }
-      );
+      const response = await api.get<PaginationResponse>("/users", { params: { page, limit } });
       setUsers(response.data.data);
       setLastPage(response.data.lastPage);
       setTotal(response.data.total);
       setError(null);
     } catch (err) {
-      if ((err as any)?.response?.status === 403) {
+      if (errorStatus(err) === 403) {
         router.push("/cobots");
         return;
       }
-      setError("Failed to fetch users. Please try again later.");
+      setError(errorMessage(err, "Failed to fetch users. Please try again later."));
       setUsers([]);
       setLastPage(1);
       console.error("Error fetching users:", err);
@@ -133,15 +121,11 @@ const UserManagement = () => {
 
   const handleDeleteUser = async (id: number) => {
     try {
-      await axios.delete(`${API_CONFIG.API_URL}/users/${id}`, {
-        headers: {
-          Authorization: `Bearer ${localStorage.getItem("access_token")}`,
-        },
-      });
+      await api.delete(`/users/${id}`);
       setUsers((prev) => prev.filter((user) => user.id !== id));
       setTotal((t) => (t !== null ? t - 1 : t));
     } catch (err) {
-      setError("Failed to delete user. Please try again.");
+      setError(errorMessage(err, "Failed to delete user. Please try again."));
       console.error("Error deleting user:", err);
     } finally {
       setPendingDelete(null);

@@ -1,9 +1,9 @@
 "use client";
 
 import React, { useState, useEffect } from "react";
-import axios from "axios";
 import { Loader2 } from "lucide-react";
-import { API_CONFIG } from "@/configs";
+import api, { errorMessage } from "@/app/services/api";
+import { passwordProblem } from "@/lib/validation";
 import {
   Dialog,
   DialogContent,
@@ -74,38 +74,29 @@ export const EditUserModal: React.FC<EditUserModalProps> = ({
   const handleUpdateUser = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!currentUser) return;
-    const headers = {
-      Authorization: `Bearer ${localStorage.getItem("access_token")}`,
-    };
+    const problem = formData.password ? passwordProblem(formData.password) : null;
+    if (problem) {
+      setError(problem);
+      return;
+    }
 
     try {
       setError(null);
       setSubmitting(true);
-      await axios.post(
-        `${API_CONFIG.API_URL}/users/${currentUser.id}`,
-        {
-          name: formData.name,
-          email: formData.email,
-          ...(formData.password ? { password: formData.password } : {}),
-        },
-        { headers }
-      );
+      await api.post(`/users/${currentUser.id}`, {
+        name: formData.name,
+        email: formData.email,
+        ...(formData.password ? { password: formData.password } : {}),
+      });
 
       if (formData.role !== currentUser.role) {
-        await axios.post(
-          `${API_CONFIG.API_URL}/users/${currentUser.id}/role`,
-          { role: formData.role },
-          { headers }
-        );
+        await api.post(`/users/${currentUser.id}/role`, { role: formData.role });
       }
 
       onUserUpdated();
       onClose();
     } catch (err) {
-      setError(
-        (err as any)?.response?.data?.message ||
-          "Failed to update user. Please try again."
-      );
+      setError(errorMessage(err, "Failed to update user. Please try again."));
       console.error("Error updating user:", err);
     } finally {
       setSubmitting(false);
@@ -124,6 +115,16 @@ export const EditUserModal: React.FC<EditUserModalProps> = ({
           </DialogHeader>
 
           <div className="grid gap-4">
+            <div className="grid gap-2">
+              <Label htmlFor="edit-name">Name</Label>
+              <Input
+                id="edit-name"
+                name="name"
+                value={formData.name}
+                onChange={handleInputChange}
+                required
+              />
+            </div>
             <div className="grid gap-2">
               <Label htmlFor="edit-email">Email</Label>
               <Input

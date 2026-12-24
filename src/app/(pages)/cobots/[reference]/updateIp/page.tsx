@@ -4,8 +4,8 @@ import { useState, useEffect } from "react";
 import { useRouter, useParams } from "next/navigation";
 import Link from "next/link";
 import { ArrowLeft, Loader2, Save } from "lucide-react";
-import axios from "axios";
-import { API_CONFIG } from "@/configs";
+import api, { errorMessage } from "@/app/services/api";
+import { isIPv4 } from "@/lib/validation";
 import { PageHeader } from "@/components/page-header";
 import { ErrorAlert } from "@/components/feedback/states";
 import { Button } from "@/components/ui/button";
@@ -22,13 +22,6 @@ import {
 } from "@/components/ui/card";
 import { Separator } from "@/components/ui/separator";
 
-interface Cobot {
-  reference: string;
-  ipAddress: string;
-}
-
-const IP_REGEX = /^(?:[0-9]{1,3}\.){3}[0-9]{1,3}$/;
-
 const UpdateCobotIp = () => {
   const router = useRouter();
   const params = useParams();
@@ -41,65 +34,26 @@ const UpdateCobotIp = () => {
   const [validation, setValidation] = useState({ ipAddress: true });
 
   useEffect(() => {
-    const fetchCobot = async () => {
-      if (!reference) {
-        setError("No cobot reference specified.");
-        setFetching(false);
-        return;
-      }
-      try {
-        const token = localStorage.getItem("access_token");
-        if (!token) {
-          router.push("/signin");
-          return;
-        }
-        const res = await axios.get<Cobot>(
-          `${API_CONFIG.API_URL}/cobots/${reference}`,
-          { headers: { Authorization: `Bearer ${token}` } }
-        );
-        setIpAddress(res.data.ipAddress);
-        setError(null);
-      } catch {
-        setError("Failed to fetch cobot details.");
-      } finally {
-        setFetching(false);
-      }
-    };
-    fetchCobot();
-  }, [reference, router]);
+    api
+      .get<{ ipAddress: string }>(`/cobots/${reference}`)
+      .then(({ data }) => setIpAddress(data.ipAddress))
+      .catch((err) => setError(errorMessage(err, "Failed to fetch cobot details.")))
+      .finally(() => setFetching(false));
+  }, [reference]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    const validIp = IP_REGEX.test(ipAddress);
+    const validIp = isIPv4(ipAddress);
     setValidation({ ipAddress: validIp });
     if (!validIp) return;
 
     setLoading(true);
     setError(null);
     try {
-      const token = localStorage.getItem("access_token");
-      if (!token) {
-        setError("You must be logged in to update a cobot.");
-        setLoading(false);
-        return;
-      }
-      await axios.post(
-        `${API_CONFIG.API_URL}/cobots/${reference}/ip`,
-        { ipAddress },
-        { headers: { Authorization: `Bearer ${token}` } }
-      );
+      await api.post(`/cobots/${reference}/ip`, { ipAddress });
       router.push("/cobots");
-    } catch (err: any) {
-      let errorMessage = "Failed to update IP address. Please try again.";
-      if (err.response) {
-        errorMessage = err.response.data.message || errorMessage;
-        if (err.response.status === 401) {
-          localStorage.removeItem("access_token");
-          router.push("/signin");
-          return;
-        }
-      }
-      setError(errorMessage);
+    } catch (err) {
+      setError(errorMessage(err, "Failed to update IP address. Please try again."));
     } finally {
       setLoading(false);
     }

@@ -3,7 +3,7 @@ import autoTable from "jspdf-autotable";
 import { format, isSameDay } from "date-fns";
 import type { Kpi } from "@/app/(pages)/cobots/[reference]/types";
 import type { GlueOverview } from "@/hooks/useGlue";
-import { ACTIVITY, ACTIVITY_SOFT, formatDuration, isPaintJob, jobSeconds, NO_COLOR, NO_COLOR_GREY, spraySeconds, summarizeSpan, type Bucket } from "./kpi";
+import { ACTIVITY, ACTIVITY_SOFT, formatDuration, isCompleted, isPaintJob, jobSeconds, NO_COLOR, NO_COLOR_GREY, spraySeconds, summarizeSpan, type Bucket } from "./kpi";
 import { glueName, isPale, withUsedColors } from "./paint/colors";
 import { formatVolume } from "./paint/deposit";
 
@@ -58,12 +58,12 @@ export function buildReport({ cobot, jobs: all, glue, start, end, withJobs, logo
   text(`${cobot}  ·  ${period}`, PAGE.margin, 25, 10.5, MUTED);
 
   // --- Headline numbers ---
-  const perPart = t.paintJobs ? `${formatVolume(t.glue / t.paintJobs)} per painted part` : "No parts painted";
+  const perPart = t.paintJobs ? `${formatVolume(t.glue / t.paintJobs)} per paint job` : "No parts painted";
   const cards = [
-    ["Parts", String(t.jobs), `${t.paintJobs} painted`],
+    ["Parts", String(t.parts), t.jobs > t.parts ? `${t.jobs - t.parts} more jobs did not finish` : `${t.paintJobs} painted`],
     ["Glue used", formatVolume(t.glue), perPart],
     ["Robot time", formatDuration(t.robotS), `${formatDuration(t.sprayS)} spraying`],
-    ["Average time per part", t.jobs ? formatDuration(t.robotS / t.jobs) : "-", t.sprayS ? `${formatVolume(t.glue / (t.sprayS / 60))}/min while spraying` : "Start to finish"],
+    ["Average time per part", t.parts ? formatDuration(t.partsS / t.parts) : "-", t.sprayS ? `${formatVolume(t.glue / (t.sprayS / 60))}/min while spraying` : "Start to finish"],
   ];
   const gap = 4;
   const cardW = (WIDTH - gap * 3) / 4;
@@ -138,7 +138,7 @@ export function buildReport({ cobot, jobs: all, glue, start, end, withJobs, logo
     { name: "Spraying", color: ACTIVITY, value: (b) => b.spraying / k },
     { name: "Moving without spraying", color: ACTIVITY_SOFT, value: (b) => b.moving / k },
   ], PAGE.margin, 132, half, 58, "No jobs in this period");
-  chart("Parts", "Jobs run, stopped ones included", [{ name: "Parts", color: ACTIVITY, value: (b) => b.jobs }], PAGE.margin + half + gap, 132, half, 58, "No jobs in this period", true);
+  chart("Parts", "Jobs that ran to their end", [{ name: "Parts", color: ACTIVITY, value: (b) => b.parts }], PAGE.margin + half + gap, 132, half, 58, "No jobs in this period", true);
 
   // --- Glue by colour ---
   const table = {
@@ -181,7 +181,7 @@ export function buildReport({ cobot, jobs: all, glue, start, end, withJobs, logo
       ...table,
       startY: 30,
       showFoot: "lastPage",
-      head: [["Job", "Started", "Glue", "Amount", "Spraying", "Robot time"]],
+      head: [["Job", "Started", "Glue", "Amount", "Spraying", "Robot time", "Result"]],
       body: jobs.map((j) => [
         `#${j.id}`,
         format(new Date(j.startDate), "d MMM yyyy, HH:mm"),
@@ -189,12 +189,13 @@ export function buildReport({ cobot, jobs: all, glue, start, end, withJobs, logo
         isPaintJob(j) ? formatVolume(j.quantityGlueUsed!) : "-",
         isPaintJob(j) ? formatDuration(spraySeconds(j)) : "-",
         formatDuration(jobSeconds(j)),
+        isCompleted(j) ? "Completed" : j.outcome === "failed" ? "Failed" : "Stopped",
       ]),
-      foot: [["Total", "", "", formatVolume(t.glue), formatDuration(t.sprayS), formatDuration(t.robotS)]],
+      foot: [["Total", "", "", formatVolume(t.glue), formatDuration(t.sprayS), formatDuration(t.robotS), `${t.parts} completed`]],
       footStyles: { fontStyle: "bold", textColor: INK, fillColor: PANEL },
-      columnStyles: { 0: { cellWidth: 18, textColor: MUTED }, 1: { cellWidth: 42 }, 2: { cellWidth: 46 }, 3: { halign: "right" }, 4: { halign: "right" }, 5: { halign: "right" } },
+      columnStyles: { 0: { cellWidth: 14, textColor: MUTED }, 1: { cellWidth: 36 }, 2: { cellWidth: 40 }, 3: { halign: "right" }, 4: { halign: "right" }, 5: { halign: "right" }, 6: { cellWidth: 26 } },
       didParseCell: (d) => {
-        if (d.section !== "body" && d.column.index > 2) d.cell.styles.halign = "right";
+        if (d.section !== "body" && d.column.index > 2 && d.column.index < 6) d.cell.styles.halign = "right";
         if (d.section === "body" && d.column.index === 2) {
           if (isPaintJob(jobs[d.row.index])) d.cell.styles.cellPadding = { top: 1.5, bottom: 1.5, left: 8, right: 3 };
           else d.cell.styles.textColor = MUTED;

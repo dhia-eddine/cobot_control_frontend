@@ -1,7 +1,7 @@
 "use client";
 import { useState } from "react";
-import axios from "axios";
 import { Check, Loader2, Pipette } from "lucide-react";
+import { errorMessage } from "@/app/services/api";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
@@ -17,10 +17,7 @@ import TankView from "./TankView";
 const floor1 = (ml: number) => Math.floor(ml * 10 + 1e-6) / 10; // never round up past what fits
 
 /** What the server refused, or a plain sentence when it could not be reached. */
-export function saveError(err: unknown): string {
-  const message = axios.isAxiosError(err) ? err.response?.data?.message : null;
-  return message ? [message].flat().join(". ") : "Could not save. Check that the backend is running and try again.";
-}
+export const saveError = (err: unknown) => errorMessage(err, "Could not save. Try again.");
 
 type Mode = { mode: "create" } | { mode: "edit" | "refill"; tank: GlueTank };
 

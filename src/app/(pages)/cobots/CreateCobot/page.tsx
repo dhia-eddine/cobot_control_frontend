@@ -1,11 +1,11 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { ArrowLeft, Loader2, Save } from "lucide-react";
-import axios from "axios";
-import { API_CONFIG } from "@/configs";
+import api, { errorMessage } from "@/app/services/api";
+import { isIPv4 } from "@/lib/validation";
 import { PageHeader } from "@/components/page-header";
 import { ErrorAlert } from "@/components/feedback/states";
 import { Button } from "@/components/ui/button";
@@ -21,8 +21,6 @@ import {
 } from "@/components/ui/card";
 import { Separator } from "@/components/ui/separator";
 
-const IP_REGEX = /^(?:[0-9]{1,3}\.){3}[0-9]{1,3}$/;
-
 const CreateCobot = () => {
   const router = useRouter();
   const [reference, setReference] = useState("");
@@ -34,14 +32,10 @@ const CreateCobot = () => {
     ipAddress: true,
   });
 
-  useEffect(() => {
-    if (!localStorage.getItem("access_token")) router.push("/signin");
-  }, [router]);
-
   const validateForm = () => {
     const next = {
       reference: reference.trim() !== "",
-      ipAddress: IP_REGEX.test(ipAddress),
+      ipAddress: isIPv4(ipAddress),
     };
     setValidation(next);
     return next.reference && next.ipAddress;
@@ -55,31 +49,11 @@ const CreateCobot = () => {
     setError(null);
 
     try {
-      const token = localStorage.getItem("access_token");
-      if (!token) {
-        setError("You must be logged in to create a cobot.");
-        setLoading(false);
-        return;
-      }
-      await axios.post(
-        `${API_CONFIG.API_URL}/cobots`,
-        { reference, ipAddress },
-        { headers: { Authorization: `Bearer ${token}` } }
-      );
+      await api.post("/cobots", { reference, ipAddress });
       router.push("/cobots");
-    } catch (err: any) {
-      let errorMessage = "Failed to create cobot. Please try again.";
-      if (err.response) {
-        console.error("Error response:", err.response.data);
-        errorMessage = err.response.data.message || errorMessage;
-        if (err.response.status === 401) {
-          localStorage.removeItem("access_token");
-          router.push("/signin");
-          return;
-        }
-      }
-      setError(errorMessage);
+    } catch (err) {
       console.error("Error creating cobot:", err);
+      setError(errorMessage(err, "Failed to create cobot. Please try again."));
     } finally {
       setLoading(false);
     }

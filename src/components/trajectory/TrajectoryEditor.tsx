@@ -1,7 +1,6 @@
 "use client";
 import { useEffect, useMemo, useState } from "react";
 import { useRouter, useParams } from "next/navigation";
-import axios from "axios";
 import Link from "next/link";
 import dynamic from "next/dynamic";
 import {
@@ -29,7 +28,7 @@ import {
   TriangleAlert,
   WandSparkles,
 } from "lucide-react";
-import { API_CONFIG } from "@/configs";
+import api, { errorMessage } from "@/app/services/api";
 import { useCobotSocket } from "@/hooks/useCobotSocket";
 import { useGlue } from "@/hooks/useGlue";
 import type { Trajectory } from "@/app/(pages)/cobots/[reference]/types";
@@ -116,7 +115,7 @@ export default function TrajectoryEditor({ initial }: { initial?: Trajectory }) 
   }, [initial, tanks]);
 
   // --- Live robot pose (for "use robot position", teach-in and the 3D preview) ---
-  const { livePoseRef } = useCobotSocket({});
+  const { livePoseRef } = useCobotSocket(decodeURIComponent(cobotReference));
   const [robotTcp, setRobotTcp] = useState<number[] | null>(null);
   const [robotQ, setRobotQ] = useState<number[] | null>(null);
   useEffect(() => {
@@ -277,8 +276,7 @@ export default function TrajectoryEditor({ initial }: { initial?: Trajectory }) 
     setSaving(true);
     setError(null);
     try {
-      const url = `${API_CONFIG.API_URL}/cobots/${cobotReference}/trajectories`;
-      const config = { headers: { Authorization: `Bearer ${localStorage.getItem("access_token")}` } };
+      const url = `/cobots/${cobotReference}/trajectories`;
       const paintJob: PaintJob | null =
         mode === "paint" ? { version: 1, part, gun, strokes: strokes.filter((s) => s.length > 1), spray: paintPlan.spray } : null;
       const trimmed = name.trim();
@@ -287,12 +285,12 @@ export default function TrajectoryEditor({ initial }: { initial?: Trajectory }) 
         configuration: points,
         paint: paintJob, // null also clears the paint job when it was turned into plain points
       };
-      if (initial && !asCopy) await axios.patch(`${url}/${initial.id}`, body, config);
-      else await axios.post(`${url}/create`, body, config);
+      if (initial && !asCopy) await api.patch(`${url}/${initial.id}`, body);
+      else await api.post(`${url}/create`, body);
       router.push(listHref);
     } catch (err) {
       console.error("Error saving trajectory:", err);
-      setError("Could not save the trajectory. Check that the backend is running and try again.");
+      setError(errorMessage(err, "Could not save the trajectory. Try again."));
       setSaving(false);
     }
   };

@@ -1,22 +1,14 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { jwtDecode } from "jwt-decode";
-import { API_CONFIG } from "@/configs";
+import api from "@/app/services/api";
+import { getSession, type Role } from "@/lib/session";
 
 export interface CurrentUser {
   id: number;
   name: string;
   email: string;
-  role: "admin" | "operator";
-}
-
-interface DecodedToken {
-  sub: number;
-  email: string;
-  role: string;
-  iat: number;
-  exp: number;
+  role: Role;
 }
 
 export function getInitials(name?: string, email?: string): string {
@@ -30,49 +22,21 @@ export function getInitials(name?: string, email?: string): string {
   return email ? email[0].toUpperCase() : "?";
 }
 
-/** Reads the signed-in user from the stored JWT and enriches it from the API. */
+/** The signed-in user: at once from the session, then as the backend knows them. */
 export function useCurrentUser() {
   const [user, setUser] = useState<CurrentUser | null>(null);
   const [isLoading, setIsLoading] = useState(true);
 
   useEffect(() => {
+    const session = getSession();
+    setIsLoading(false);
+    if (!session) return;
+    setUser({ id: session.sub, name: session.name ?? "User", email: session.email, role: session.role });
     let cancelled = false;
-
-    const load = async () => {
-      const token = localStorage.getItem("access_token");
-      if (!token) {
-        setUser(null);
-        setIsLoading(false);
-        return;
-      }
-      try {
-        const decoded = jwtDecode<DecodedToken>(token);
-        const response = await fetch(
-          `${API_CONFIG.API_URL}/users/${decoded.sub}`,
-          { headers: { Authorization: `Bearer ${token}` } }
-        );
-        const apiUser = response.ok ? await response.json() : null;
-        if (response.status === 401 || response.status === 403) {
-          localStorage.removeItem("access_token");
-        }
-        if (!cancelled) {
-          setUser({
-            id: decoded.sub,
-            name: apiUser?.name || "User",
-            email: decoded.email,
-            role: decoded.role === "admin" ? "admin" : "operator",
-          });
-        }
-      } catch (error) {
-        console.error("Failed to decode token or fetch user:", error);
-        localStorage.removeItem("access_token");
-        if (!cancelled) setUser(null);
-      } finally {
-        if (!cancelled) setIsLoading(false);
-      }
-    };
-
-    load();
+    api
+      .get<CurrentUser>(`/users/${session.sub}`)
+      .then(({ data }) => !cancelled && setUser(data))
+      .catch(() => undefined); // what the session says is good enough; SessionGuard handles an expired one
     return () => {
       cancelled = true;
     };

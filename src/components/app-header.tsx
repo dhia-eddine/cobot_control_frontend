@@ -24,12 +24,13 @@ import {
 import { BrandLogo, NavLinks } from "@/components/app-sidebar";
 import UserDetailsModal from "@/components/users/UserDetailsModal";
 import { getInitials, useCurrentUser } from "@/hooks/use-current-user";
+import { clearToken } from "@/lib/session";
 
 const SEGMENT_LABELS: Record<string, string> = {
   cobots: "Cobots",
   help: "Help",
   userManagement: "Users",
-  KpiMonitoring: "KPI Monitoring",
+  KpiMonitoring: "Production",
   CreateCobot: "New cobot",
   updateIp: "Edit IP address",
   trajectories: "Trajectories",
@@ -89,7 +90,7 @@ export default function AppHeader() {
   const [profileOpen, setProfileOpen] = useState(false);
 
   const handleSignOut = () => {
-    localStorage.removeItem("access_token");
+    clearToken();
     setMobileOpen(false);
     router.push("/signin");
   };
@@ -185,7 +186,7 @@ export default function AppHeader() {
           isOpen={profileOpen}
           onClose={() => setProfileOpen(false)}
           user={user}
-          hideId
+          own
         />
       )}
     </header>

@@ -1,72 +1,75 @@
 "use client";
 
-import { useEffect } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { usePathname, useRouter } from "next/navigation";
-import axios, { AxiosError } from "axios";
-import { jwtDecode } from "jwt-decode";
-import api from "@/app/services/api";
+import { TriangleAlert } from "lucide-react";
+import api, { errorStatus } from "@/app/services/api";
+import { clearToken, getSession, isJobRunning } from "@/lib/session";
 
 /**
- * Sends the user back to sign in when their token has expired (the backend
- * issues tokens valid for 8 hours) instead of letting every request fail with
- * "Request failed with status code 401".
+ * Sends the user to the sign-in page when there is no session or it has expired (the backend issues tokens valid
+ * for 8 hours), instead of letting every request fail.
  *
  * - Before expiry: a timer fires at the token's `exp` time.
- * - Any authenticated request answered with 401 does the same.
+ * - Any request answered with 401 does the same.
+ * - Not while an arm is moving: leaving the page would take the Stop button away. It waits for the job to end.
  */
-let redirecting = false;
-
-export default function SessionGuard() {
+export default function SessionGuard({ children }: { children: ReactNode }) {
   const router = useRouter();
   const pathname = usePathname();
+  const [waiting, setWaiting] = useState(false);
+  // The page appears once there is a session, so that nothing is asked of the backend without one
+  const [signedIn, setSignedIn] = useState(false);
 
   useEffect(() => {
-    redirecting = false;
-
-    const expire = () => {
-      if (redirecting) return;
-      redirecting = true;
-      localStorage.removeItem("access_token");
-      const next = window.location.pathname + window.location.search;
-      router.replace(`/signin?expired=1&next=${encodeURIComponent(next)}`);
-    };
-
-    const onError = (error: AxiosError) => {
-      const sentToken = String(
-        error.config?.headers?.Authorization ?? ""
-      ).startsWith("Bearer ");
-      if (error.response?.status === 401 && sentToken) {
-        expire();
-      }
-      return Promise.reject(error);
-    };
-    const ids = [
-      axios.interceptors.response.use((r) => r, onError),
-      api.interceptors.response.use((r) => r, onError),
-    ];
-
     let timer: ReturnType<typeof setTimeout> | undefined;
-    const token = localStorage.getItem("access_token");
-    if (token) {
-      try {
-        const { exp } = jwtDecode<{ exp?: number }>(token);
-        if (exp) {
-          const ms = exp * 1000 - Date.now();
-          if (ms <= 0) expire();
-          // setTimeout overflows above ~24.8 days; tokens here last hours.
-          else if (ms < 2 ** 31 - 1) timer = setTimeout(expire, ms);
-        }
-      } catch {
-        expire(); // unreadable token
+    let done = false;
+
+    const leave = (expired: boolean) => {
+      if (done) return;
+      if (isJobRunning()) {
+        setWaiting(true);
+        clearTimeout(timer);
+        timer = setTimeout(() => leave(expired), 1000);
+        return;
       }
+      done = true;
+      setWaiting(false);
+      clearToken();
+      const next = window.location.pathname + window.location.search;
+      router.replace(`/signin?${expired ? "expired=1&" : ""}next=${encodeURIComponent(next)}`);
+    };
+
+    const interceptor = api.interceptors.response.use(undefined, (error) => {
+      if (errorStatus(error) === 401) leave(true);
+      return Promise.reject(error);
+    });
+
+    const session = getSession();
+    if (!session) {
+      leave(localStorage.getItem("access_token") !== null);
+    } else {
+      setSignedIn(true);
+      // setTimeout overflows above ~24.8 days; tokens here last hours.
+      timer = setTimeout(() => leave(true), Math.min(session.exp * 1000 - Date.now(), 2 ** 31 - 1));
     }
 
     return () => {
-      axios.interceptors.response.eject(ids[0]);
-      api.interceptors.response.eject(ids[1]);
-      if (timer) clearTimeout(timer);
+      done = true;
+      clearTimeout(timer);
+      api.interceptors.response.eject(interceptor);
     };
   }, [router, pathname]);
 
-  return null;
+  return (
+    <>
+      {signedIn && children}
+      {waiting && (
+        <div role="alert" className="fixed inset-x-0 bottom-0 z-50 flex items-center justify-center gap-2 bg-warning px-4 py-2 text-sm font-medium text-warning-foreground">
+          <TriangleAlert className="size-4 shrink-0" />
+          Your session has expired. You can still stop the robot here; you will be asked to sign in when the job ends.
+        </div>
+      )}
+    </>
+  );
 }

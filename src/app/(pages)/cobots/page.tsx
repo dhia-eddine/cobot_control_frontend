@@ -13,9 +13,11 @@ import {
   Sliders,
   Trash2,
 } from "lucide-react";
-import axios from "axios";
 import cobot_img from "@/lib/images/cobot_img.png";
-import { API_CONFIG } from "@/configs";
+import api, { errorMessage } from "@/app/services/api";
+import { StatusBadge } from "@/components/robot/RobotBadge";
+import { useAuth } from "@/hooks/use-auth";
+import type { Cobot } from "./[reference]/types";
 import { PageHeader } from "@/components/page-header";
 import { PaginationBar } from "@/components/pagination-bar";
 import { EmptyState, ErrorAlert } from "@/components/feedback/states";
@@ -41,11 +43,6 @@ import {
 } from "@/components/ui/alert-dialog";
 import { buttonVariants } from "@/components/ui/button";
 
-interface Cobot {
-  reference: string;
-  ipAddress: string;
-}
-
 interface PaginationResponse {
   data: Cobot[];
   page: number;
@@ -56,6 +53,7 @@ interface PaginationResponse {
 
 const CobotList = () => {
   const router = useRouter();
+  const { isAdmin } = useAuth();
   const [cobots, setCobots] = useState<Cobot[]>([]);
   const [total, setTotal] = useState<number | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
@@ -75,45 +73,41 @@ const CobotList = () => {
 
   const limit = isMobile ? 4 : 8;
 
+  // The status of the robots changes by itself: look again every 10 s while the page is visible
   useEffect(() => {
-    const fetchCobots = async () => {
+    let cancelled = false;
+    const load = async (first: boolean) => {
+      if (first) setLoading(true);
       try {
-        setLoading(true);
-        const response = await axios.get<PaginationResponse>(
-          `${API_CONFIG.API_URL}/cobots?page=${page}&limit=${limit}`,
-          {
-            headers: {
-              Authorization: `Bearer ${localStorage.getItem("access_token")}`,
-            },
-          }
-        );
-        setCobots(response.data.data);
-        setLastPage(response.data.lastPage);
-        setTotal(response.data.total);
+        const { data } = await api.get<PaginationResponse>("/cobots", { params: { page, limit } });
+        if (cancelled) return;
+        setCobots(data.data);
+        setLastPage(data.lastPage);
+        setTotal(data.total);
         setError(null);
       } catch (err) {
-        setError("Failed to fetch cobots. Please try again later.");
-        setCobots([]);
-        setLastPage(1);
+        if (cancelled) return;
         console.error("Error fetching cobots:", err);
+        setError(errorMessage(err, "Failed to fetch cobots. Please try again later."));
       } finally {
-        setLoading(false);
+        if (!cancelled) setLoading(false);
       }
     };
-    fetchCobots();
+    load(true);
+    const id = setInterval(() => document.visibilityState === "visible" && load(false), 10_000);
+    return () => {
+      cancelled = true;
+      clearInterval(id);
+    };
   }, [page, limit]);
 
   const handleDeleteCobot = async (reference: string) => {
     try {
-      await axios.delete(`${API_CONFIG.API_URL}/cobots/${reference}`, {
-        headers: {
-          Authorization: `Bearer ${localStorage.getItem("access_token")}`,
-        },
-      });
+      await api.delete(`/cobots/${encodeURIComponent(reference)}`);
       setCobots((prev) => prev.filter((c) => c.reference !== reference));
       setTotal((t) => (t !== null ? t - 1 : t));
     } catch (err) {
-      setError("Failed to delete cobot. Please try again.");
+      setError(errorMessage(err, "Failed to delete cobot. Please try again."));
       console.error("Error deleting cobot:", err);
     } finally {
       setPendingDelete(null);
@@ -137,11 +131,13 @@ const CobotList = () => {
             : "Robots registered in your workspace."
         }
         actions={
-          <Button asChild>
-            <Link href="/cobots/CreateCobot">
-              <Plus /> Add cobot
-            </Link>
-          </Button>
+          isAdmin && (
+            <Button asChild>
+              <Link href="/cobots/CreateCobot">
+                <Plus /> Add cobot
+              </Link>
+            </Button>
+          )
         }
       />
 
@@ -169,13 +165,19 @@ const CobotList = () => {
         <EmptyState
           icon={<Bot />}
           title="No cobots yet"
-          description="Register your first robot with its reference and IP address to start controlling it."
+          description={
+            isAdmin
+              ? "Register your first robot with its reference and IP address to start controlling it."
+              : "An administrator has to register the robots first."
+          }
           action={
-            <Button asChild>
-              <Link href="/cobots/CreateCobot">
-                <Plus /> Add cobot
-              </Link>
-            </Button>
+            isAdmin && (
+              <Button asChild>
+                <Link href="/cobots/CreateCobot">
+                  <Plus /> Add cobot
+                </Link>
+              </Button>
+            )
           }
         />
       ) : (
@@ -196,6 +198,9 @@ const CobotList = () => {
                     alt=""
                     className="h-28 w-28 object-contain transition-transform duration-300 group-hover:scale-105"
                   />
+                  <span className="absolute left-3 top-3">
+                    <StatusBadge online={cobot.online} status={cobot.status} />
+                  </span>
                 </div>
                 <div className="space-y-1 p-4 pr-12">
                   <h2 className="truncate font-semibold">{cobot.reference}</h2>
@@ -231,16 +236,20 @@ const CobotList = () => {
                     >
                       <Route /> New trajectory
                     </DropdownMenuItem>
-                    <DropdownMenuSeparator />
-                    <DropdownMenuItem onSelect={() => go(cobot.reference, "ip")}>
-                      <Pencil /> Edit IP address
-                    </DropdownMenuItem>
-                    <DropdownMenuItem
-                      variant="destructive"
-                      onSelect={() => setPendingDelete(cobot.reference)}
-                    >
-                      <Trash2 /> Delete
-                    </DropdownMenuItem>
+                    {isAdmin && (
+                      <>
+                        <DropdownMenuSeparator />
+                        <DropdownMenuItem onSelect={() => go(cobot.reference, "ip")}>
+                          <Pencil /> Edit IP address
+                        </DropdownMenuItem>
+                        <DropdownMenuItem
+                          variant="destructive"
+                          onSelect={() => setPendingDelete(cobot.reference)}
+                        >
+                          <Trash2 /> Delete
+                        </DropdownMenuItem>
+                      </>
+                    )}
                   </DropdownMenuContent>
                 </DropdownMenu>
               </div>
@@ -259,8 +268,8 @@ const CobotList = () => {
           <AlertDialogHeader>
             <AlertDialogTitle>Delete {pendingDelete}?</AlertDialogTitle>
             <AlertDialogDescription>
-              This removes the cobot and its configuration from the workspace.
-              This action cannot be undone.
+              This also deletes its trajectories, its glue tanks and all its
+              recorded jobs. It cannot be undone.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>

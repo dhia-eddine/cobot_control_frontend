@@ -1,9 +1,9 @@
 "use client";
 
 import React, { useState } from "react";
-import axios from "axios";
 import { Loader2 } from "lucide-react";
-import { API_CONFIG } from "@/configs";
+import api, { errorMessage } from "@/app/services/api";
+import { isEmail, passwordProblem } from "@/lib/validation";
 import {
   Dialog,
   DialogContent,
@@ -31,7 +31,6 @@ interface CreateUserModalProps {
   onUserCreated: () => void;
 }
 
-const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const EMPTY: CreateUserDto = {
   name: "",
   email: "",
@@ -49,28 +48,19 @@ export const CreateUserModal: React.FC<CreateUserModalProps> = ({
   const [checkingEmail, setCheckingEmail] = useState(false);
   const [submitting, setSubmitting] = useState(false);
 
-  const authHeaders = () => ({
-    Authorization: `Bearer ${localStorage.getItem("access_token")}`,
-  });
-
   const handleInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const { name, value } = e.target;
     setFormData({ ...formData, [name]: value });
-    if (name === "email") setError(null);
+    setError(null);
   };
 
   const checkEmailExists = async (email: string) => {
     try {
       setCheckingEmail(true);
-      const resp = await axios.get(
-        `${API_CONFIG.API_URL}/users/check-email?email=${encodeURIComponent(
-          email
-        )}`,
-        { headers: authHeaders() }
-      );
-      return resp.data.exists;
+      const { data } = await api.get<{ exists: boolean }>("/users/check-email", { params: { email } });
+      return data.exists;
     } catch {
-      return false; // If error, assume not exists for now
+      return false; // creating the user checks it again
     } finally {
       setCheckingEmail(false);
     }
@@ -86,8 +76,13 @@ export const CreateUserModal: React.FC<CreateUserModalProps> = ({
     e.preventDefault();
     try {
       setError(null);
-      if (!emailRegex.test(formData.email)) {
+      if (!isEmail(formData.email)) {
         setError("Please enter a valid email address.");
+        return;
+      }
+      const problem = passwordProblem(formData.password);
+      if (problem) {
+        setError(problem);
         return;
       }
       setSubmitting(true);
@@ -96,41 +91,12 @@ export const CreateUserModal: React.FC<CreateUserModalProps> = ({
         return;
       }
 
-      const endpoint =
-        formData.role === "admin"
-          ? `${API_CONFIG.API_URL}/auth/admin/sign-up`
-          : `${API_CONFIG.API_URL}/auth/sign-up`;
-
-      const response = await axios.post(
-        endpoint,
-        {
-          name: formData.name,
-          email: formData.email,
-          password: formData.password,
-        },
-        { headers: authHeaders() }
-      );
-
-      if (!response.data || !response.data.id) {
-        throw new Error("User creation failed - invalid response data");
-      }
-
-      if (formData.role === "admin") {
-        await axios.post(
-          `${API_CONFIG.API_URL}/users/${response.data.id}/role`,
-          { role: "admin" },
-          { headers: authHeaders() }
-        );
-      }
-
+      const { role, ...account } = formData;
+      await api.post(role === "admin" ? "/auth/admin/sign-up" : "/auth/sign-up", account);
       onUserCreated();
       close();
     } catch (err) {
-      const errorMessage =
-        (err as any)?.response?.data?.message ||
-        (err as Error).message ||
-        "Failed to create user. Please try again.";
-      setError(errorMessage);
+      setError(errorMessage(err, "Failed to create user. Please try again."));
       console.error("Error creating user:", err);
     } finally {
       setSubmitting(false);
@@ -173,7 +139,7 @@ export const CreateUserModal: React.FC<CreateUserModalProps> = ({
                 placeholder="jane@company.com"
                 required
                 onBlur={async (e) => {
-                  if (e.target.value && emailRegex.test(e.target.value)) {
+                  if (isEmail(e.target.value)) {
                     if (await checkEmailExists(e.target.value)) {
                       setError("This email already exists.");
                     }
@@ -190,8 +156,12 @@ export const CreateUserModal: React.FC<CreateUserModalProps> = ({
                 value={formData.password}
                 onChange={handleInputChange}
                 autoComplete="new-password"
+                aria-describedby="new-password-rules"
                 required
               />
+              <p id="new-password-rules" className="text-xs text-muted-foreground">
+                At least 8 characters, with lowercase and uppercase letters, a digit and a symbol.
+              </p>
             </div>
             <div className="grid gap-2">
               <Label htmlFor="new-role">Role</Label>

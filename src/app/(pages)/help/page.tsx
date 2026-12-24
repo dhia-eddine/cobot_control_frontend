@@ -1,693 +1,118 @@
-"use client";
-
-import React from "react";
-import { Icon } from "@iconify/react";
+import type { Metadata } from "next";
+import { Mail, OctagonAlert } from "lucide-react";
+import { PageHeader } from "@/components/page-header";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 
-const AppDescriptionPage = () => {
+export const metadata: Metadata = { title: "Help · Cobot Control" };
+
+const STEPS: [string, string][] = [
+  ["Prepare the robot", "On its screen: load rtde_control_loop.urp and switch to Remote Control."],
+  ["Switch it on", "On the Control tab press Power on, wait until the arm says “Brakes on”, then press Release brakes. The arm is ready when it says “Ready”."],
+  ["Choose a trajectory", "In the list on the Control tab, or with the green arrow on the Trajectories tab. The 3D view shows the path and where the arm is now."],
+  ["Clear the area", "The first move goes from where the arm is now to the first point. Check that nothing and nobody is in between."],
+  ["Start", "Pause holds the arm where it is and Continue goes on from there. Stop ends the job. Both work on every tab."],
+];
+
+const PROBLEMS: [string, string][] = [
+  ["“No connection to the robot bridge”", "The bridge program is not running or cannot be reached. Start it with: python examples\\rtde_test.py"],
+  ["Arm “Not reachable”", "The bridge runs but does not find the robot. Check that the robot is on, on the same network, and that its IP address in this app is right."],
+  ["“Protective stop”", "The robot touched something, was pushed, or got a path it cannot follow. Look at the arm first. Then press Unlock the robot and start the job again."],
+  ["“No program is loaded” or it stopped by itself", "Load rtde_control_loop.urp on the robot and check that it is in Remote Control."],
+  ["A paint job is refused", "The path was checked for collisions from where the arm is now, and no safe way was found. Move the arm by hand to an open space above the table, or open the trajectory with Edit."],
+  ["“The database was not available”", "The job is not lost. The bridge keeps it and adds it to the KPIs when the database is back."],
+];
+
+const RIGHTS: [string, boolean, boolean][] = [
+  ["Run, pause and stop jobs", true, true],
+  ["Create and edit trajectories", true, true],
+  ["Refill and manage glue", true, true],
+  ["See KPIs", true, true],
+  ["Export the PDF report", false, true],
+  ["Add or delete robots, change their IP address", false, true],
+  ["Manage users", false, true],
+];
+
+export default function HelpPage() {
   return (
-    <div className="flex flex-col space-y-8 p-6">
-      {/* Page Header */}
-      <div className="flex flex-col space-y-2">
-        <h1 className="text-3xl font-bold text-gray-900">
-          About This Application
-        </h1>
-        <p className="text-lg text-gray-600">
-          Learn about the features and capabilities of our RTDE cobot management
-          system with 3D trajectory visualization
-        </p>
-      </div>
+    <div className="mx-auto max-w-4xl space-y-6">
+      <PageHeader title="Help" description="Running a job, and what to do when something goes wrong." className="mb-0" />
 
-      {/* App Overview */}
+      <Alert variant="destructive">
+        <OctagonAlert />
+        <AlertTitle>In danger, use the emergency stop button on the robot</AlertTitle>
+        <AlertDescription>
+          The Stop button in this app needs the network, the bridge and this browser to work. It does not replace the emergency stop.
+        </AlertDescription>
+      </Alert>
+
       <Card>
         <CardHeader>
-          <CardTitle className="flex items-center space-x-2">
-            <Icon icon="bi:robot" className="text-teal-600" width={24} />
-            <span>Application Overview</span>
-          </CardTitle>
+          <CardTitle className="text-base">Run a job</CardTitle>
         </CardHeader>
         <CardContent>
-          <p className="text-gray-700 leading-relaxed">
-            This is a comprehensive RTDE (Real-Time Data Exchange) cobot
-            management system designed to help organizations monitor, control,
-            and optimize their collaborative robot operations. The application
-            provides real-time communication with Universal Robots using the
-            RTDE protocol, advanced 3D trajectory visualization, user
-            management, and operational controls for industrial automation
-            environments.
-          </p>
+          <ol className="space-y-4">
+            {STEPS.map(([title, text], i) => (
+              <li key={title} className="flex gap-3 text-sm">
+                <span className="flex size-6 shrink-0 items-center justify-center rounded-full bg-primary/10 text-xs font-semibold text-primary">{i + 1}</span>
+                <span>
+                  <span className="font-medium">{title}.</span> <span className="text-muted-foreground">{text}</span>
+                </span>
+              </li>
+            ))}
+          </ol>
         </CardContent>
       </Card>
 
-      {/* 3D Visualization Features */}
       <Card>
         <CardHeader>
-          <CardTitle className="flex items-center space-x-2">
-            <Icon icon="lucide:box" className="text-cyan-600" width={24} />
-            <span>3D Trajectory Visualization</span>
-          </CardTitle>
+          <CardTitle className="text-base">When something goes wrong</CardTitle>
         </CardHeader>
         <CardContent>
-          <div className="grid md:grid-cols-2 gap-6">
-            <div className="space-y-4">
-              <div className="flex items-start space-x-3">
-                <Icon
-                  icon="lucide:move-3d"
-                  className="text-cyan-500 mt-1"
-                  width={20}
-                />
-                <div>
-                  <h4 className="font-semibold">3D Trajectory Interface</h4>
-                  <p className="text-sm text-gray-600">
-                    Interactive 3D workspace visualization showing robot
-                    trajectory points
-                  </p>
-                </div>
+          <dl className="divide-y text-sm">
+            {PROBLEMS.map(([problem, answer]) => (
+              <div key={problem} className="grid gap-1 py-3 first:pt-0 last:pb-0 sm:grid-cols-[15rem_1fr] sm:gap-6">
+                <dt className="font-medium">{problem}</dt>
+                <dd className="text-muted-foreground">{answer}</dd>
               </div>
-
-              <div className="flex items-start space-x-3">
-                <Icon
-                  icon="lucide:route"
-                  className="text-blue-500 mt-1"
-                  width={20}
-                />
-                <div>
-                  <h4 className="font-semibold">Trajectory Planning</h4>
-                  <p className="text-sm text-gray-600">
-                    Visual path planning and trajectory point management in 3D
-                    space
-                  </p>
-                </div>
-              </div>
-
-              <div className="flex items-start space-x-3">
-                <Icon
-                  icon="lucide:eye"
-                  className="text-purple-500 mt-1"
-                  width={20}
-                />
-                <div>
-                  <h4 className="font-semibold">Real-time Tracking</h4>
-                  <p className="text-sm text-gray-600">
-                    Live visualization of robot end-effector position and
-                    movement paths
-                  </p>
-                </div>
-              </div>
-            </div>
-
-            <div className="space-y-4">
-              <div className="flex items-start space-x-3">
-                <Icon
-                  icon="lucide:layers"
-                  className="text-orange-500 mt-1"
-                  width={20}
-                />
-                <div>
-                  <h4 className="font-semibold">Workspace Boundaries</h4>
-                  <p className="text-sm text-gray-600">
-                    Visual representation of robot workspace limits and safety
-                    zones
-                  </p>
-                </div>
-              </div>
-
-              <div className="flex items-start space-x-3">
-                <Icon
-                  icon="lucide:target"
-                  className="text-green-500 mt-1"
-                  width={20}
-                />
-                <div>
-                  <h4 className="font-semibold">Waypoint Management</h4>
-                  <p className="text-sm text-gray-600">
-                    Interactive waypoint creation in 3D environment
-                  </p>
-                </div>
-              </div>
-
-              <div className="flex items-start space-x-3">
-                <Icon
-                  icon="lucide:camera"
-                  className="text-pink-500 mt-1"
-                  width={20}
-                />
-                <div>
-                  <h4 className="font-semibold">Multiple View Angles</h4>
-                  <p className="text-sm text-gray-600">
-                    Adjustable camera angles and zoom for optimal trajectory
-                    visualization
-                  </p>
-                </div>
-              </div>
-            </div>
-          </div>
+            ))}
+          </dl>
         </CardContent>
       </Card>
 
-      {/* System Architecture */}
       <Card>
         <CardHeader>
-          <CardTitle className="flex items-center space-x-2">
-            <Icon icon="lucide:layers" className="text-indigo-600" width={24} />
-            <span>System Architecture</span>
-          </CardTitle>
+          <CardTitle className="text-base">Who can do what</CardTitle>
         </CardHeader>
         <CardContent>
-          <div className="grid md:grid-cols-2 gap-6">
-            <div className="p-4 bg-indigo-50 rounded-lg border border-indigo-200">
-              <div className="flex items-center space-x-2 mb-3">
-                <Icon
-                  icon="lucide:monitor"
-                  className="text-indigo-600"
-                  width={20}
-                />
-                <h4 className="font-semibold text-indigo-800">
-                  RTDE_COBOT Frontend
-                </h4>
-              </div>
-              <ul className="text-sm text-indigo-700 space-y-2">
-                <li>• Next.js 14 with TypeScript</li>
-                <li>• Real-time dashboard interface</li>
-                <li>• 3D trajectory visualization engine</li>
-                <li>• User authentication & role management</li>
-                <li>• Responsive mobile-first design</li>
-                <li>• WebGL-based 3D rendering</li>
-              </ul>
-            </div>
-
-            <div className="p-4 bg-purple-50 rounded-lg border border-purple-200">
-              <div className="flex items-center space-x-2 mb-3">
-                <Icon
-                  icon="lucide:server"
-                  className="text-purple-600"
-                  width={20}
-                />
-                <h4 className="font-semibold text-purple-800">
-                  cobot_control_backend
-                </h4>
-              </div>
-              <ul className="text-sm text-purple-700 space-y-2">
-                <li>• RESTful API server</li>
-                <li>• RTDE protocol implementation</li>
-                <li>• Real-time robot communication</li>
-                <li>• Trajectory data processing</li>
-                <li>• Database management</li>
-                <li>• WebSocket connections for live data</li>
-              </ul>
-            </div>
-          </div>
+          <Table>
+            <TableHeader>
+              <TableRow className="hover:bg-transparent">
+                <TableHead className="pl-0" />
+                <TableHead className="text-center">Operator</TableHead>
+                <TableHead className="text-center">Administrator</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {RIGHTS.map(([what, operator, admin]) => (
+                <TableRow key={what}>
+                  <TableCell className="pl-0">{what}</TableCell>
+                  <TableCell className="text-center text-muted-foreground">{operator ? "Yes" : "No"}</TableCell>
+                  <TableCell className="text-center text-muted-foreground">{admin ? "Yes" : "No"}</TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
         </CardContent>
       </Card>
 
-      {/* RTDE Features */}
-      <Card>
-        <CardHeader>
-          <CardTitle className="flex items-center space-x-2">
-            <Icon icon="lucide:radio" className="text-emerald-600" width={24} />
-            <span>RTDE Protocol Features</span>
-          </CardTitle>
-        </CardHeader>
-        <CardContent>
-          <div className="grid md:grid-cols-2 gap-6">
-            <div className="space-y-4">
-              <div className="flex items-start space-x-3">
-                <Icon
-                  icon="lucide:activity"
-                  className="text-emerald-500 mt-1"
-                  width={20}
-                />
-                <div>
-                  <h4 className="font-semibold">Real-Time Data Exchange</h4>
-                  <p className="text-sm text-gray-600">
-                    Direct communication with Universal Robots controllers for
-                    live data streaming
-                  </p>
-                </div>
-              </div>
-
-              <div className="flex items-start space-x-3">
-                <Icon
-                  icon="lucide:gauge"
-                  className="text-blue-500 mt-1"
-                  width={20}
-                />
-                <div>
-                  <h4 className="font-semibold">Performance Monitoring</h4>
-                  <p className="text-sm text-gray-600">
-                    Joint positions, velocities, forces, and robot status
-                    monitoring
-                  </p>
-                </div>
-              </div>
-
-              <div className="flex items-start space-x-3">
-                <Icon
-                  icon="lucide:zap"
-                  className="text-yellow-500 mt-1"
-                  width={20}
-                />
-                <div>
-                  <h4 className="font-semibold">Low Latency Control</h4>
-                  <p className="text-sm text-gray-600">
-                    High-frequency data exchange for precise robot control and
-                    trajectory tracking
-                  </p>
-                </div>
-              </div>
-            </div>
-
-            <div className="space-y-4">
-              <div className="flex items-start space-x-3">
-                <Icon
-                  icon="lucide:shield"
-                  className="text-red-500 mt-1"
-                  width={20}
-                />
-                <div>
-                  <h4 className="font-semibold">Safety Monitoring</h4>
-                  <p className="text-sm text-gray-600">
-                    Real-time safety status and emergency stop capabilities
-                  </p>
-                </div>
-              </div>
-
-              <div className="flex items-start space-x-3">
-                <Icon
-                  icon="lucide:database"
-                  className="text-cyan-500 mt-1"
-                  width={20}
-                />
-                <div>
-                  <h4 className="font-semibold">Trajectory Data Logging</h4>
-                  <p className="text-sm text-gray-600">
-                    Historical trajectory data storage and 3D path analysis
-                  </p>
-                </div>
-              </div>
-
-              <div className="flex items-start space-x-3">
-                <Icon
-                  icon="lucide:settings-2"
-                  className="text-purple-500 mt-1"
-                  width={20}
-                />
-                <div>
-                  <h4 className="font-semibold">Custom Configurations</h4>
-                  <p className="text-sm text-gray-600">
-                    Configurable RTDE variables, update frequencies, and
-                    trajectory parameters
-                  </p>
-                </div>
-              </div>
-            </div>
-          </div>
-        </CardContent>
-      </Card>
-
-      {/* Key Features */}
-      <Card>
-        <CardHeader>
-          <CardTitle className="flex items-center space-x-2">
-            <Icon icon="lucide:star" className="text-yellow-500" width={24} />
-            <span>Key Features</span>
-          </CardTitle>
-        </CardHeader>
-        <CardContent>
-          <div className="grid md:grid-cols-2 gap-6">
-            <div className="space-y-4">
-              <div className="flex items-start space-x-3">
-                <Icon
-                  icon="lucide:users"
-                  className="text-blue-500 mt-1"
-                  width={20}
-                />
-                <div>
-                  <h4 className="font-semibold">User Management</h4>
-                  <p className="text-sm text-gray-600">
-                    Admin and operator role management with secure
-                    authentication
-                  </p>
-                </div>
-              </div>
-
-              <div className="flex items-start space-x-3">
-                <Icon
-                  icon="bi:robot"
-                  className="text-green-500 mt-1"
-                  width={20}
-                />
-                <div>
-                  <h4 className="font-semibold">Cobot Monitoring</h4>
-                  <p className="text-sm text-gray-600">
-                    Real-time monitoring and control of Universal Robots via
-                    RTDE
-                  </p>
-                </div>
-              </div>
-
-              <div className="flex items-start space-x-3">
-                <Icon
-                  icon="lucide:shield-check"
-                  className="text-purple-500 mt-1"
-                  width={20}
-                />
-                <div>
-                  <h4 className="font-semibold">Security</h4>
-                  <p className="text-sm text-gray-600">
-                    JWT-based authentication with role-based access control
-                  </p>
-                </div>
-              </div>
-            </div>
-
-            <div className="space-y-4">
-              <div className="flex items-start space-x-3">
-                <Icon
-                  icon="lucide:bar-chart"
-                  className="text-orange-500 mt-1"
-                  width={20}
-                />
-                <div>
-                  <h4 className="font-semibold">Analytics</h4>
-                  <p className="text-sm text-gray-600">
-                    Performance metrics and trajectory analysis from RTDE data
-                  </p>
-                </div>
-              </div>
-
-              <div className="flex items-start space-x-3">
-                <Icon
-                  icon="lucide:smartphone"
-                  className="text-pink-500 mt-1"
-                  width={20}
-                />
-                <div>
-                  <h4 className="font-semibold">Mobile Responsive</h4>
-                  <p className="text-sm text-gray-600">
-                    Optimized for desktop, tablet, and mobile devices
-                  </p>
-                </div>
-              </div>
-
-              <div className="flex items-start space-x-3">
-                <Icon
-                  icon="lucide:settings"
-                  className="text-gray-500 mt-1"
-                  width={20}
-                />
-                <div>
-                  <h4 className="font-semibold">3D Configuration</h4>
-                  <p className="text-sm text-gray-600">
-                    Flexible RTDE configuration and 3D visualization settings
-                  </p>
-                </div>
-              </div>
-            </div>
-          </div>
-        </CardContent>
-      </Card>
-
-      {/* User Roles */}
-      <Card>
-        <CardHeader>
-          <CardTitle className="flex items-center space-x-2">
-            <Icon
-              icon="lucide:user-check"
-              className="text-teal-600"
-              width={24}
-            />
-            <span>User Roles</span>
-          </CardTitle>
-        </CardHeader>
-        <CardContent>
-          <div className="grid md:grid-cols-2 gap-6">
-            <div className="p-4 bg-blue-50 rounded-lg">
-              <div className="flex items-center space-x-2 mb-2">
-                <Icon
-                  icon="lucide:crown"
-                  className="text-blue-600"
-                  width={20}
-                />
-                <h4 className="font-semibold text-blue-800">Administrator</h4>
-              </div>
-              <ul className="text-sm text-blue-700 space-y-1">
-                <li>• Manage users and permissions</li>
-                <li>• Configure RTDE connection parameters</li>
-                <li>• View all operational data</li>
-                <li>• System maintenance and updates</li>
-                <li>• Robot safety and emergency controls</li>
-                <li>• Generate operational reports</li>
-                <li>• Manage 3D trajectory configurations</li>
-              </ul>
-            </div>
-
-            <div className="p-4 bg-green-50 rounded-lg">
-              <div className="flex items-center space-x-2 mb-2">
-                <Icon
-                  icon="lucide:user"
-                  className="text-green-600"
-                  width={20}
-                />
-                <h4 className="font-semibold text-green-800">Operator</h4>
-              </div>
-              <ul className="text-sm text-green-700 space-y-1">
-                <li>• Monitor robot operations and status</li>
-                <li>• View real-time RTDE data streams</li>
-                <li>• Control assigned robots within limits</li>
-                <li>• View 3D trajectory visualizations</li>
-                <li>• Basic robot parameter adjustments</li>
-                <li>• Access trajectory planning interface</li>
-              </ul>
-            </div>
-          </div>
-        </CardContent>
-      </Card>
-
-      {/* Technical Stack */}
-      <Card>
-        <CardHeader>
-          <CardTitle className="flex items-center space-x-2">
-            <Icon icon="lucide:code" className="text-purple-600" width={24} />
-            <span>Technical Stack</span>
-          </CardTitle>
-        </CardHeader>
-        <CardContent>
-          <div className="space-y-6">
-            {/* Frontend */}
-            <div>
-              <h4 className="font-semibold text-gray-800 mb-3 flex items-center">
-                <Icon icon="lucide:monitor" className="mr-2" width={20} />
-                Frontend (RTDE_COBOT)
-              </h4>
-              <div className="grid md:grid-cols-5 gap-4">
-                <div className="text-center p-3 bg-gray-50 rounded-lg">
-                  <Icon
-                    icon="logos:nextjs-icon"
-                    width={28}
-                    className="mx-auto mb-2"
-                  />
-                  <h5 className="font-medium text-sm">Next.js 14</h5>
-                  <p className="text-xs text-gray-600">React Framework</p>
-                </div>
-                <div className="text-center p-3 bg-gray-50 rounded-lg">
-                  <Icon
-                    icon="logos:typescript-icon"
-                    width={28}
-                    className="mx-auto mb-2"
-                  />
-                  <h5 className="font-medium text-sm">TypeScript</h5>
-                  <p className="text-xs text-gray-600">Type Safety</p>
-                </div>
-                <div className="text-center p-3 bg-gray-50 rounded-lg">
-                  <Icon
-                    icon="logos:tailwindcss-icon"
-                    width={28}
-                    className="mx-auto mb-2"
-                  />
-                  <h5 className="font-medium text-sm">Tailwind CSS</h5>
-                  <p className="text-xs text-gray-600">Styling</p>
-                </div>
-                <div className="text-center p-3 bg-gray-50 rounded-lg">
-                  <Icon
-                    icon="simple-icons:threedotjs"
-                    width={28}
-                    className="mx-auto mb-2"
-                  />
-                  <h5 className="font-medium text-sm">Three.js</h5>
-                  <p className="text-xs text-gray-600">3D Graphics</p>
-                </div>
-                <div className="text-center p-3 bg-gray-50 rounded-lg">
-                  <Icon
-                    icon="simple-icons:socketdotio"
-                    width={28}
-                    className="mx-auto mb-2"
-                  />
-                  <h5 className="font-medium text-sm">WebSocket</h5>
-                  <p className="text-xs text-gray-600">Real-time</p>
-                </div>
-              </div>
-            </div>
-
-            {/* Backend */}
-            <div>
-              <h4 className="font-semibold text-gray-800 mb-3 flex items-center">
-                <Icon icon="lucide:server" className="mr-2" width={20} />
-                Backend (cobot_control_backend)
-              </h4>
-              <div className="grid md:grid-cols-5 gap-4">
-                <div className="text-center p-3 bg-gray-50 rounded-lg">
-                  <Icon
-                    icon="logos:python"
-                    width={28}
-                    className="mx-auto mb-2"
-                  />
-                  <h5 className="font-medium text-sm">Python</h5>
-                  <p className="text-xs text-gray-600">Core Language</p>
-                </div>
-                <div className="text-center p-3 bg-gray-50 rounded-lg">
-                  <Icon
-                    icon="logos:nestjs"
-                    width={28}
-                    className="mx-auto mb-2"
-                  />
-                  <h5 className="font-medium text-sm">NestJS</h5>
-                  <p className="text-xs text-gray-600">API Framework</p>
-                </div>
-                <div className="text-center p-3 bg-gray-50 rounded-lg">
-                  <Icon
-                    icon="simple-icons:postgresql"
-                    width={28}
-                    className="mx-auto mb-2"
-                  />
-                  <h5 className="font-medium text-sm">PostgreSQL</h5>
-                  <p className="text-xs text-gray-600">Database</p>
-                </div>
-                <div className="text-center p-3 bg-gray-50 rounded-lg">
-                  <Icon
-                    icon="simple-icons:typeorm"
-                    width={28}
-                    className="mx-auto mb-2"
-                  />
-                  <h5 className="font-medium text-sm">TypeORM</h5>
-                  <p className="text-xs text-gray-600">ORM</p>
-                </div>
-                <div className="text-center p-3 bg-gray-50 rounded-lg">
-                  <Icon
-                    icon="mdi:robot-industrial"
-                    width={28}
-                    className="mx-auto mb-2"
-                  />
-                  <h5 className="font-medium text-sm">RTDE</h5>
-                  <p className="text-xs text-gray-600">Robot Protocol</p>
-                </div>
-              </div>
-            </div>
-          </div>
-        </CardContent>
-      </Card>
-
-      {/* Getting Started */}
-      <Card>
-        <CardHeader>
-          <CardTitle className="flex items-center space-x-2">
-            <Icon icon="lucide:rocket" className="text-green-600" width={24} />
-            <span>Getting Started</span>
-          </CardTitle>
-        </CardHeader>
-        <CardContent>
-          <div className="space-y-4">
-            <div className="flex items-start space-x-3">
-              <div className="bg-teal-100 text-teal-800 rounded-full w-6 h-6 flex items-center justify-center text-sm font-semibold">
-                1
-              </div>
-              <div>
-                <h4 className="font-semibold">Setup Backend</h4>
-                <p className="text-sm text-gray-600">
-                  Configure the cobot_control_backend with your robot's IP
-                  address and RTDE settings
-                </p>
-              </div>
-            </div>
-
-            <div className="flex items-start space-x-3">
-              <div className="bg-teal-100 text-teal-800 rounded-full w-6 h-6 flex items-center justify-center text-sm font-semibold">
-                2
-              </div>
-              <div>
-                <h4 className="font-semibold">Sign In</h4>
-                <p className="text-sm text-gray-600">
-                  Use your credentials to access the RTDE_COBOT dashboard
-                </p>
-              </div>
-            </div>
-
-            <div className="flex items-start space-x-3">
-              <div className="bg-teal-100 text-teal-800 rounded-full w-6 h-6 flex items-center justify-center text-sm font-semibold">
-                3
-              </div>
-              <div>
-                <h4 className="font-semibold">Connect & Visualize</h4>
-                <p className="text-sm text-gray-600">
-                  Establish RTDE connection and start monitoring with 3D
-                  trajectory visualization
-                </p>
-              </div>
-            </div>
-          </div>
-        </CardContent>
-      </Card>
-
-      {/* Support */}
-      <Card>
-        <CardHeader>
-          <CardTitle className="flex items-center space-x-2">
-            <Icon
-              icon="lucide:help-circle"
-              className="text-blue-600"
-              width={24}
-            />
-            <span>Support & Contact</span>
-          </CardTitle>
-        </CardHeader>
-        <CardContent>
-          <div className="space-y-3">
-            <p className="text-gray-700">
-              Need help with RTDE configuration, 3D trajectory setup, or have
-              questions about the system? Our development team is here to assist
-              you.
-            </p>
-            <div className="flex flex-col space-y-2">
-              <div className="flex items-center space-x-2">
-                <Icon icon="lucide:mail" className="text-gray-500" width={16} />
-                <a
-                  href="mailto:diamandouj@gmail.com"
-                  className="text-sm text-blue-600 hover:text-blue-800 hover:underline transition-colors"
-                >
-                  diamandouj@gmail.com
-                </a>
-              </div>
-              <div className="flex items-center space-x-2">
-                <Icon
-                  icon="lucide:github"
-                  className="text-gray-500"
-                  width={16}
-                />
-                <a
-                  href="https://github.com/dhia-eddine"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="text-sm text-blue-600 hover:text-blue-800 hover:underline transition-colors"
-                >
-                  github.com/dhia-eddine
-                </a>
-              </div>
-            </div>
-          </div>
-        </CardContent>
-      </Card>
+      <p className="flex items-center gap-2 text-sm text-muted-foreground">
+        <Mail className="size-4" /> Questions:{" "}
+        <a href="mailto:diamandouj@gmail.com" className="text-foreground underline underline-offset-4">
+          diamandouj@gmail.com
+        </a>
+      </p>
     </div>
   );
-};
-
-export default AppDescriptionPage;
+}

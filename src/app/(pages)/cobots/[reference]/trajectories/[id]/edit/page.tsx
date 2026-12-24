@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import { useParams } from "next/navigation";
 import Link from "next/link";
 import axios from "axios";
-import { API_CONFIG } from "@/configs";
+import api, { errorMessage, errorStatus } from "@/app/services/api";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { ErrorAlert } from "@/components/feedback/states";
@@ -17,16 +17,12 @@ export default function EditTrajectory() {
 
   useEffect(() => {
     const abort = new AbortController();
-    axios
-      .get<Trajectory>(`${API_CONFIG.API_URL}/cobots/${reference}/trajectories/${id}`, {
-        headers: { Authorization: `Bearer ${localStorage.getItem("access_token")}` },
-        signal: abort.signal,
-      })
+    api
+      .get<Trajectory>(`/cobots/${reference}/trajectories/${id}`, { signal: abort.signal })
       .then((r) => setTrajectory(r.data))
       .catch((err) => {
         if (axios.isCancel(err)) return;
-        const missing = axios.isAxiosError(err) && err.response?.status === 404;
-        setError(missing ? "This trajectory no longer exists." : "Could not load the trajectory. Check that the backend is running and try again.");
+        setError(errorStatus(err) === 404 ? "This trajectory no longer exists." : errorMessage(err, "Could not load the trajectory. Try again."));
       });
     return () => abort.abort();
   }, [reference, id]);

@@ -1,20 +1,20 @@
 "use client";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import axios from "axios";
 import { ArrowDownRight, ArrowRight, ArrowUpRight, Clock, Droplet, FileDown, Package, PaintBucket, Timer } from "lucide-react";
+import api, { errorMessage } from "@/app/services/api";
 import { ErrorAlert } from "@/components/feedback/states";
 import { TankBadge } from "@/components/glue/TankView";
 import { ChartCard, Spark, StackedBars, TrendArea, type Series } from "@/components/kpi/charts";
 import Report from "@/components/report/Report";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { API_CONFIG } from "@/configs";
 import { useCurrentUser } from "@/hooks/use-current-user";
 import { tankState, type Glue } from "@/hooks/useGlue";
-import { ACTIVITY, ACTIVITY_SOFT, formatDuration, isPaintJob, jobSeconds, NO_COLOR, NO_COLOR_GREY, RANGES, spraySeconds, summarize, type Bucket, type Range } from "@/lib/kpi";
+import { ACTIVITY, ACTIVITY_SOFT, formatDuration, isCompleted, isPaintJob, jobSeconds, NO_COLOR, NO_COLOR_GREY, RANGES, spraySeconds, summarize, type Bucket, type Range } from "@/lib/kpi";
 import { glueName, withUsedColors, type GlueColor } from "@/lib/paint/colors";
 import { formatVolume } from "@/lib/paint/deposit";
 import type { Kpi } from "./types";
@@ -33,7 +33,7 @@ const TIME_SERIES: Series<Bucket>[] = [
   { key: "spraying", name: "Spraying", color: ACTIVITY, value: (b) => b.spraying },
   { key: "moving", name: "Moving without spraying", color: ACTIVITY_SOFT, value: (b) => b.moving },
 ];
-const PARTS_SERIES: Series<Bucket>[] = [{ key: "jobs", name: "Parts", color: ACTIVITY, value: (b) => b.jobs }];
+const PARTS_SERIES: Series<Bucket>[] = [{ key: "parts", name: "Parts", color: ACTIVITY, value: (b) => b.parts }];
 const PER_PART_SERIES: Series<Bucket>[] = [{ key: "perPart", name: "Glue per painted part", color: ACTIVITY, value: (b) => b.gluePerPart }];
 
 export default function KpiMonitoring({ cobotReference, glue, onOpenGlue }: { cobotReference: string; glue: Glue; onOpenGlue: () => void }) {
@@ -46,14 +46,12 @@ export default function KpiMonitoring({ cobotReference, glue, onOpenGlue }: { co
 
   const load = useCallback(async () => {
     try {
-      const r = await axios.get<Kpi[]>(`${API_CONFIG.API_URL}/cobots/${cobotReference}/kpis`, {
-        headers: { Authorization: `Bearer ${localStorage.getItem("access_token")}` },
-      });
+      const r = await api.get<Kpi[]>(`/cobots/${cobotReference}/kpis`);
       const sorted = r.data.sort((a, b) => new Date(a.startDate).getTime() - new Date(b.startDate).getTime());
       setData(sorted);
       setError(null);
-    } catch {
-      setError("Could not refresh the KPIs. Check that the backend is running.");
+    } catch (err) {
+      setError(errorMessage(err, "Could not refresh the KPIs."));
     }
   }, [cobotReference]);
 
@@ -69,7 +67,8 @@ export default function KpiMonitoring({ cobotReference, glue, onOpenGlue }: { co
   const usedSeries = glueSeries(withUsedColors(names, s.jobs)).filter((c) => s.buckets.some((b) => c.value(b)));
   const previous = RANGES.find((r) => r.value === range)!.previous;
   const flow = s.now.sprayS > 0 ? `${formatVolume(s.now.glue / (s.now.sprayS / 60))}/min while spraying` : "No paint jobs yet";
-  const perJob = (t: { robotS: number; jobs: number }) => (t.jobs ? t.robotS / t.jobs : 0);
+  const perPart = (t: { partsS: number; parts: number }) => (t.parts ? t.partsS / t.parts : 0);
+  const interrupted = s.now.jobs - s.now.parts;
   const recent = [...s.jobs].reverse();
 
   if (!data && !error) {
@@ -111,10 +110,10 @@ export default function KpiMonitoring({ cobotReference, glue, onOpenGlue }: { co
       </div>
 
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <StatTile icon={<Package />} label="Parts" value={s.now.jobs.toLocaleString()} note={`${s.now.paintJobs} painted`} now={s.now.jobs} before={s.before?.jobs} previous={previous} trend={s.buckets.map((b) => b.jobs)} />
+        <StatTile icon={<Package />} label="Parts" value={s.now.parts.toLocaleString()} note={interrupted ? `${interrupted} more stopped or failed` : "Every job ran to its end"} now={s.now.parts} before={s.before?.parts} previous={previous} trend={s.buckets.map((b) => b.parts)} />
         <StatTile icon={<Droplet />} label="Glue used" value={formatVolume(s.now.glue)} note={flow} now={s.now.glue} before={s.before?.glue} previous={previous} trend={s.buckets.map((b) => b.glue)} />
         <StatTile icon={<Clock />} label="Robot time" value={formatDuration(s.now.robotS)} note={`${formatDuration(s.now.sprayS)} spraying`} now={s.now.robotS} before={s.before?.robotS} previous={previous} trend={s.buckets.map((b) => b.spraying + b.moving)} />
-        <StatTile icon={<Timer />} label="Average time per part" value={formatDuration(perJob(s.now))} note="Start to finish" now={perJob(s.now)} before={s.before ? perJob(s.before) : undefined} previous={previous} trend={s.buckets.map((b) => (b.jobs ? (b.spraying + b.moving) / b.jobs : 0))} />
+        <StatTile icon={<Timer />} label="Average time per part" value={formatDuration(perPart(s.now))} note="Start to finish" now={perPart(s.now)} before={s.before ? perPart(s.before) : undefined} previous={previous} trend={s.buckets.map((b) => (b.jobs ? (b.spraying + b.moving) / b.jobs : 0))} />
       </div>
 
       <div className="grid gap-6 lg:grid-cols-3">
@@ -126,7 +125,7 @@ export default function KpiMonitoring({ cobotReference, glue, onOpenGlue }: { co
         <ChartCard title="Robot time" description="Minutes of operation" legend={TIME_SERIES} empty={!s.now.jobs && "No jobs in this period"}>
           <StackedBars data={s.buckets} series={TIME_SERIES} format={minutes} />
         </ChartCard>
-        <ChartCard title="Parts" description="Jobs run, stopped ones included" empty={!s.now.jobs && "No jobs in this period"}>
+        <ChartCard title="Parts" description="Jobs that ran to their end" empty={!s.now.parts && "No parts were made in this period"}>
           <StackedBars data={s.buckets} series={PARTS_SERIES} whole format={(v) => v.toLocaleString()} />
         </ChartCard>
         <ChartCard title="Glue per part" description="Average millilitres per painted part" empty={!s.now.paintJobs && "No parts were painted in this period"}>
@@ -155,6 +154,7 @@ export default function KpiMonitoring({ cobotReference, glue, onOpenGlue }: { co
                 <TableHeader>
                   <TableRow className="hover:bg-transparent">
                     <TableHead className="pl-4">Started</TableHead>
+                    <TableHead>Job</TableHead>
                     <TableHead>Glue</TableHead>
                     <TableHead className="text-right">Amount</TableHead>
                     <TableHead className="text-right">Spraying</TableHead>
@@ -166,6 +166,13 @@ export default function KpiMonitoring({ cobotReference, glue, onOpenGlue }: { co
                     <TableRow key={k.id}>
                       <TableCell className="whitespace-nowrap pl-4 font-medium">
                         {new Date(k.startDate).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })}
+                      </TableCell>
+                      <TableCell>
+                        <span className="flex items-center gap-2">
+                          <span className="max-w-56 truncate">{k.trajectoryName ?? <span className="text-muted-foreground">Not recorded</span>}</span>
+                          {!isCompleted(k) && <Badge variant={k.outcome === "failed" ? "destructive" : "warning"}>{k.outcome === "failed" ? "Failed" : "Stopped"}</Badge>}
+                        </span>
+                        {k.startedBy && <span className="block text-xs text-muted-foreground">by {k.startedBy}</span>}
                       </TableCell>
                       <TableCell className="text-muted-foreground">
                         {isPaintJob(k) ? (

@@ -4,7 +4,8 @@ import { useRouter } from "next/navigation";
 import { AlertCircle, Eye, EyeOff, Loader2, Lock, Mail } from "lucide-react";
 import logo from "@/lib/images/enova_logo.png";
 import cobotImg from "@/lib/images/cobot_img.png";
-import { API_CONFIG } from "@/configs";
+import api, { errorMessage } from "@/app/services/api";
+import { getSession, setToken } from "@/lib/session";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -24,11 +25,12 @@ const LoginPage = () => {
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     setExpired(params.get("expired") === "1");
+    // Only addresses of this site: "//host" and "/\\host" would lead to another one
     const target = params.get("next");
-    if (target && target.startsWith("/") && !target.startsWith("//")) {
-      setNext(target);
-    }
-  }, []);
+    const safe = target && /^\/(?![/\\]|signin)/.test(target) ? target : "/cobots";
+    setNext(safe);
+    if (getSession()) router.replace(safe); // already signed in
+  }, [router]);
 
   const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
@@ -36,26 +38,11 @@ const LoginPage = () => {
     setError("");
 
     try {
-      const response = await fetch(`${API_CONFIG.API_URL}/auth/sign-in`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email, password }),
-      });
-
-      if (response.ok) {
-        const { access_token } = await response.json();
-        localStorage.setItem("access_token", access_token);
-        router.push(next);
-      } else {
-        const data = await response.json();
-        setError(data.message || "Invalid credentials. Please try again.");
-      }
-    } catch (error) {
-      console.error("Error during authentication:", error);
-      setError(
-        "An error occurred during authentication. Please try again later."
-      );
-    } finally {
+      const { data } = await api.post<{ access_token: string }>("/auth/sign-in", { email, password });
+      setToken(data.access_token);
+      router.push(next);
+    } catch (err) {
+      setError(errorMessage(err, "Could not sign in. Please try again."));
       setLoading(false);
     }
   };

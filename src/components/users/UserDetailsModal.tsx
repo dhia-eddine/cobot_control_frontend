@@ -1,7 +1,12 @@
 "use client";
 
-import React from "react";
-import { Mail } from "lucide-react";
+import React, { useState } from "react";
+import { CheckCircle2, KeyRound, Loader2, Mail } from "lucide-react";
+import api, { errorMessage } from "@/app/services/api";
+import { ErrorAlert } from "@/components/feedback/states";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { passwordProblem } from "@/lib/validation";
 import {
   Dialog,
   DialogContent,
@@ -27,20 +32,21 @@ interface UserDetailsModalProps {
   isOpen: boolean;
   onClose: () => void;
   user: User | null;
-  hideId?: boolean;
+  /** The signed-in user looking at their own account: they can change their password. */
+  own?: boolean;
 }
 
 const UserDetailsModal: React.FC<UserDetailsModalProps> = ({
   isOpen,
   onClose,
   user,
-  hideId = false,
+  own = false,
 }) => {
   return (
     <Dialog open={isOpen && !!user} onOpenChange={(open) => !open && onClose()}>
       <DialogContent className="sm:max-w-md">
         <DialogHeader>
-          <DialogTitle>{hideId ? "Your profile" : "User details"}</DialogTitle>
+          <DialogTitle>{own ? "Your profile" : "User details"}</DialogTitle>
           <DialogDescription className="sr-only">
             Account information
           </DialogDescription>
@@ -65,13 +71,14 @@ const UserDetailsModal: React.FC<UserDetailsModalProps> = ({
                 <Mail className="size-3.5 shrink-0 text-muted-foreground" />
                 <span className="truncate">{user.email}</span>
               </dd>
-              {!hideId && (
+              {!own && (
                 <>
                   <dt className="text-muted-foreground">User ID</dt>
                   <dd className="font-mono">#{user.id}</dd>
                 </>
               )}
             </dl>
+            {own && <ChangePassword />}
           </div>
         )}
         <DialogFooter>
@@ -83,5 +90,63 @@ const UserDetailsModal: React.FC<UserDetailsModalProps> = ({
     </Dialog>
   );
 };
+
+function ChangePassword() {
+  const [open, setOpen] = useState(false);
+  const [current, setCurrent] = useState("");
+  const [next, setNext] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [done, setDone] = useState(false);
+
+  if (done) {
+    return (
+      <p className="flex items-center gap-2 text-sm text-success" role="status">
+        <CheckCircle2 className="size-4" /> Your password was changed.
+      </p>
+    );
+  }
+  if (!open) {
+    return (
+      <Button variant="outline" size="sm" onClick={() => setOpen(true)}>
+        <KeyRound /> Change password
+      </Button>
+    );
+  }
+
+  const submit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const problem = passwordProblem(next);
+    setError(problem);
+    if (problem) return;
+    setSaving(true);
+    try {
+      await api.post("/users/me/password", { currentPassword: current, newPassword: next });
+      setDone(true);
+    } catch (err) {
+      setError(errorMessage(err, "Could not change the password. Try again."));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <form onSubmit={submit} className="grid gap-3 rounded-lg border p-3">
+      <div className="grid gap-1.5">
+        <Label htmlFor="current-password">Current password</Label>
+        <Input id="current-password" type="password" autoComplete="current-password" required autoFocus value={current} onChange={(e) => setCurrent(e.target.value)} />
+      </div>
+      <div className="grid gap-1.5">
+        <Label htmlFor="next-password">New password</Label>
+        <Input id="next-password" type="password" autoComplete="new-password" required value={next} onChange={(e) => setNext(e.target.value)} />
+        <p className="text-xs text-muted-foreground">At least 8 characters, with lowercase and uppercase letters, a digit and a symbol.</p>
+      </div>
+      {error && <ErrorAlert message={error} />}
+      <Button type="submit" size="sm" className="justify-self-start" disabled={saving}>
+        {saving && <Loader2 className="animate-spin" />} Save new password
+      </Button>
+    </form>
+  );
+}
 
 export default UserDetailsModal;
