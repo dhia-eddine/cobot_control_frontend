@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import { GUN_LENGTH } from "@/lib/paint/plan";
+import { asMark } from "@/components/stage/studio";
 import { filletProfile } from "./ur10eModel";
 
 export interface SprayGun {
@@ -9,7 +10,8 @@ export interface SprayGun {
   /** 1 = full reservoir. */
   setLevel(level: number): void;
   setVisible(visible: boolean): void;
-  update(dt: number, spraying: boolean): void;
+  /** Returns whether anything about it still changes. */
+  update(dt: number, spraying: boolean): boolean;
   dispose(): void;
 }
 
@@ -183,6 +185,8 @@ export function createSprayGun(): SprayGun {
     };
   });
 
+  asMark(spray); // mist throws no shadow
+
   let level = 1, shownLevel = 1;
   let shown = 0, wanted = 0;
   const place = () => {
@@ -196,7 +200,7 @@ export function createSprayGun(): SprayGun {
   return {
     root,
     setGlue(color, standoff, fanDeg) {
-      glue.color.set(color);
+      glue.color.set(color).multiplyScalar(0.78);
       uniforms.uColor.value.set(color);
       uniforms.uLength.value = standoff;
       uniforms.uTan.value = Math.tan((fanDeg * Math.PI) / 360);
@@ -216,6 +220,7 @@ export function createSprayGun(): SprayGun {
       lamp.emissiveIntensity = 0.15 + 2.2 * uniforms.uOn.value;
       shownLevel += (level - shownLevel) * (1 - Math.exp(-4 * dt));
       place();
+      return spray.visible || shown !== wanted || Math.abs(level - shownLevel) > 0.002;
     },
     dispose: () => trash.forEach((x) => x.dispose()),
   };

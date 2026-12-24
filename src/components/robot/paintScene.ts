@@ -9,11 +9,15 @@ import {
   buildPlan, faceOf, guidePoint, GUN_LENGTH, partMatrix, sidePoint, surfaceCrossing, timePlan, usedFaces, waypointQuaternion,
   type GunConfig, type PaintPlan, type Stroke, type StrokePoint, type TimedPlan,
 } from "@/lib/paint/plan";
+import { arrivalTimes } from "@/lib/trajectory/timing";
 import { createPartMesh, type PartMesh } from "./partMesh";
+import type { SimState } from "@/components/stage/motion";
+import { pairsOf, thickLine } from "@/components/stage/path";
+import { asMark } from "@/components/stage/studio";
 import { createSprayGun } from "./sprayGun";
 import type { RobotModel } from "./ur10eModel";
 
-export type SimState = "idle" | "approach" | "playing" | "paused" | "done";
+export type { SimState };
 export interface PaintHud extends PaintStats {
   state: SimState;
   spraying: boolean;
@@ -23,8 +27,12 @@ export interface PaintHud extends PaintStats {
 export interface LiveGun {
   on: boolean;
   run: number; // identifies the run, 0 = none
+  /** The point the arm is moving to, from 1. */
+  point?: number;
 }
 
+const STROKE = 0x00b3a4;
+const PREVIEW = 0x2f6bff;
 const RESERVOIR_ML = 60; // the small vessel on the gun; only for the level animation
 
 /** Everything paint-related in the 3D scene: part, strokes, spray gun, simulation and wet film. */
@@ -56,8 +64,12 @@ export function createPaintScene(model: RobotModel) {
   let liveRun = 0;
   let fieldKey = "";
   let appear = 1;
+  let jump = false; // the arm has to be placed where the job is now
   const lastLive = new THREE.Vector3();
   let hasLastLive = false;
+  const ink = new THREE.Color(0x101617);
+  let moving = false;
+  let wasMoving = true;
 
   const pos = new THREE.Vector3(), quat = new THREE.Quaternion(), scl = new THREE.Vector3(1, 1, 1);
   const axis = new THREE.Vector3(), mat = new THREE.Matrix4(), inv = new THREE.Matrix4();
@@ -126,8 +138,9 @@ export function createPaintScene(model: RobotModel) {
   function redraw(preview?: Stroke) {
     clear(strokeGroup);
     if (!part) return;
-    strokes.forEach((s) => drawStroke(s, 0x0f766e));
-    if (preview?.length) drawStroke(preview, 0x2563eb, true);
+    strokes.forEach((s) => drawStroke(s, STROKE));
+    if (preview?.length) drawStroke(preview, PREVIEW, true);
+    asMark(strokeGroup);
   }
 
   /** Nozzle path between strokes (gun off), dashed. */
@@ -138,19 +151,11 @@ export function createPaintScene(model: RobotModel) {
       axis.set(0, 0, 1).applyQuaternion(waypointQuaternion(w, quat));
       return new THREE.Vector3(w.x, w.y, w.z).addScaledVector(axis, GUN_LENGTH);
     });
-    const line = (color: number, on: boolean) => {
-      const pts: THREE.Vector3[] = [];
-      for (let i = 1; i < nozzle.length; i++) if (plan!.spray[i] === on) pts.push(nozzle[i - 1], nozzle[i]);
-      if (!pts.length) return;
-      const l = new THREE.LineSegments(
-        new THREE.BufferGeometry().setFromPoints(pts),
-        new THREE.LineDashedMaterial({ color, dashSize: 0.007, gapSize: on ? 0 : 0.006, transparent: true, opacity: 0.55 })
-      );
-      l.computeLineDistances();
-      travelGroup.add(l);
-    };
-    line(0x14b8a6, true);
-    line(0x94a3b8, false);
+    const pieces = (on: boolean) => nozzle.slice(1).flatMap((p, i) => (plan!.spray[i + 1] === on ? pairsOf([nozzle[i], p]) : []));
+    const [sprayed, travelled] = [pieces(true), pieces(false)];
+    if (sprayed.length) travelGroup.add(thickLine(sprayed, { color: ink, width: 1.5, opacity: 0.55 }));
+    if (travelled.length) travelGroup.add(thickLine(travelled, { color: ink, width: 1.5, opacity: 0.35, dash: 0.007 }));
+    asMark(travelGroup);
   }
 
   function resetFilm() {
@@ -227,6 +232,15 @@ export function createPaintScene(model: RobotModel) {
     },
 
     preview: (s?: Stroke) => redraw(s),
+    /** For lines in the air, which are seen against the room. */
+    setInk(c: THREE.Color) {
+      ink.copy(c);
+      drawTravel();
+    },
+    /** Seconds of the whole job; 0 without one. */
+    get duration() {
+      return timed?.duration ?? 0;
+    },
 
     /** Point of the part under the cursor, in stroke units. */
     pick(ray: THREE.Raycaster): StrokePoint | null {
@@ -290,6 +304,20 @@ export function createPaintScene(model: RobotModel) {
       stop();
       resetFilm();
     },
+    /** Shows the job as it is after `t` seconds, with the glue that is on the part by then. */
+    seek(t: number) {
+      if (!timed || !field) return;
+      const to = Math.max(0, Math.min(timed.duration, t));
+      if (to < time || state === "idle") {
+        resetFilm();
+        time = 0;
+      }
+      sprayAlong(field, timed, time, to, 0.1);
+      time = to;
+      mesh?.refresh();
+      state = to >= timed.duration ? "done" : "paused";
+      jump = true;
+    },
     setSpeed: (s: number) => void (speed = s),
 
     /**
@@ -298,7 +326,7 @@ export function createPaintScene(model: RobotModel) {
      */
     update(dt: number, joints: number[], live: { gun?: LiveGun } | null): { q: number[]; rigid: boolean } | null {
       if (!part || !field || !mesh) {
-        gun.update(dt, false);
+        moving = gun.update(dt, false);
         return null;
       }
       if (appear < 1) {
@@ -322,7 +350,11 @@ export function createPaintScene(model: RobotModel) {
         mesh.refresh();
         if (time >= timed.duration) state = "done";
       } else if (state === "paused" || state === "done") {
-        result = { q: joints, rigid: true };
+        if (jump && timed) {
+          const s = timed.at(time);
+          result = { q: solveIK(mat.compose(s.position, s.quaternion, scl), HOME_JOINTS) ?? joints, rigid: true };
+        } else result = { q: joints, rigid: true };
+        jump = false;
       } else if (state === "approach" && timed) {
         const s = timed.at(0);
         const q = solveIK(mat.compose(s.position, s.quaternion, scl), HOME_JOINTS); // same arm shape as the checked path
@@ -337,6 +369,11 @@ export function createPaintScene(model: RobotModel) {
         if (g && g.run && g.run !== liveRun) {
           liveRun = g.run;
           resetFilm();
+          // The page was opened in the middle of a job: what was sprayed before is worked out from the plan
+          if (plan && timed && g.point && g.point > 2) {
+            sprayAlong(field, timed, 0, arrivalTimes(plan.waypoints)[Math.min(g.point, plan.waypoints.length) - 2], 0.1);
+            mesh.refresh();
+          }
         }
         spraying = !!g?.on;
         model.tool.updateWorldMatrix(true, false);
@@ -356,10 +393,17 @@ export function createPaintScene(model: RobotModel) {
         if (ready) result = { q: ready, rigid: false };
       }
       gun.setLevel(1 - (field.stats().usedMl % RESERVOIR_ML) / RESERVOIR_ML);
-      gun.update(dt, spraying);
+      moving = gun.update(dt, spraying) || spraying || appear < 1 || state === "playing" || state === "approach";
       // Drawn lines fade while painting so the wet film is visible
       const showLines = state === "idle" && !(live && liveRun && field.stats().usedMl > 0);
       strokeGroup.visible = travelGroup.visible = showLines;
+      return result;
+    },
+
+    /** Whether the last frame looks different from the one before because of the paint job. */
+    changed(): boolean {
+      const result = moving || wasMoving; // one frame more, for the last change
+      wasMoving = moving;
       return result;
     },
 

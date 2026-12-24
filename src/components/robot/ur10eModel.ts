@@ -25,6 +25,8 @@ export interface RobotModel {
   /** Tool flange frame; its world position is the TCP. */
   tool: THREE.Object3D;
   setJoints(q: number[]): void;
+  /** Hides the arm and its foot; what was added to the base frame stays. */
+  setVisible(visible: boolean): void;
   dispose(): void;
 }
 
@@ -67,7 +69,7 @@ export function createUR10eModel(): RobotModel {
     track(new THREE.MeshStandardMaterial({ color, metalness, roughness }));
   const aluminium = material(0xd9dde2, 0.85, 0.34);
   const housing = material(0xb4bac1, 0.55, 0.42);
-  const cap = material(0x5f9fd3, 0.1, 0.38);
+  const cap = material(0x4a8ac0, 0.1, 0.42);
   const seal = material(0x1d2024, 0.05, 0.7);
   const steel = material(0xc4c8cc, 1, 0.22);
 
@@ -158,9 +160,11 @@ export function createUR10eModel(): RobotModel {
   // so every joint shows a seam and no two faces are coplanar (which would flicker).
 
   // Base (fixed): bolted foot and column
-  turned(baseFrame, [0, 0, 0], [0, 0, 1], [[0, 0], [0.105, 0], [0.105, 0.014], [0.083, 0.016], [0.079, 0.086], [0, 0.086]], housing);
-  boltCircle(baseFrame, 4, 0.0935, 0.01, 0.02, 0.006, steel);
-  barrel(baseFrame, [0, 0, 0.08], [0, 0, 0.096], 0.076, seal, 0.001);
+  const foot = new THREE.Group();
+  baseFrame.add(foot);
+  turned(foot, [0, 0, 0], [0, 0, 1], [[0, 0], [0.105, 0], [0.105, 0.014], [0.083, 0.016], [0.079, 0.086], [0, 0.086]], housing);
+  boltCircle(foot, 4, 0.0935, 0.01, 0.02, 0.006, steel);
+  barrel(foot, [0, 0, 0.08], [0, 0, 0.096], 0.076, seal, 0.001);
 
   // Link 1: shoulder casting (turns with joint 1). frames[0] shares joint 2's axis but not its rotation.
   barrel(joints[0], [0, 0, 0.09], [0, 0, d[0]], 0.078, housing);
@@ -214,6 +218,7 @@ export function createUR10eModel(): RobotModel {
     baseFrame,
     tool,
     setJoints,
+    setVisible: (visible) => void (foot.visible = joints[0].visible = visible),
     dispose: () => disposables.forEach((x) => x.dispose()),
   };
 }

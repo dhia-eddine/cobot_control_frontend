@@ -4,7 +4,6 @@ import animate from "tailwindcss-animate";
 export default {
   darkMode: ["class"],
   content: [
-    "./src/pages/**/*.{js,ts,jsx,tsx,mdx}",
     "./src/components/**/*.{js,ts,jsx,tsx,mdx}",
     "./src/app/**/*.{js,ts,jsx,tsx,mdx}",
   ],
@@ -44,6 +43,26 @@ export default {
         warning: {
           DEFAULT: "hsl(var(--warning))",
           foreground: "hsl(var(--warning-foreground))",
+          strong: "hsl(var(--warning-strong))",
+        },
+        info: "hsl(var(--info))",
+        brand: "hsl(var(--brand))",
+        // Machine state
+        run: "hsl(var(--run))",
+        pause: "hsl(var(--pause))",
+        stop: "hsl(var(--stop))",
+        act: "hsl(var(--act))",
+        stage: {
+          DEFAULT: "hsl(var(--stage))",
+          raised: "hsl(var(--stage-raised))",
+          line: "hsl(var(--stage-line))",
+          foreground: "hsl(var(--stage-foreground))",
+          muted: "hsl(var(--stage-muted))",
+        },
+        // The room the robot stands in; everything that lies directly on it is room-ink
+        room: {
+          DEFAULT: "hsl(var(--room) / <alpha-value>)",
+          ink: "hsl(var(--room-ink) / <alpha-value>)",
         },
         muted: {
           DEFAULT: "hsl(var(--muted))",
@@ -60,13 +79,6 @@ export default {
         card: {
           DEFAULT: "hsl(var(--card))",
           foreground: "hsl(var(--card-foreground))",
-        },
-        sidebar: {
-          DEFAULT: "hsl(var(--sidebar))",
-          foreground: "hsl(var(--sidebar-foreground))",
-          accent: "hsl(var(--sidebar-accent))",
-          "accent-foreground": "hsl(var(--sidebar-accent-foreground))",
-          border: "hsl(var(--sidebar-border))",
         },
       },
       borderRadius: {

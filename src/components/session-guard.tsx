@@ -4,7 +4,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { TriangleAlert } from "lucide-react";
 import api, { errorStatus } from "@/app/services/api";
-import { clearToken, getSession, isJobRunning } from "@/lib/session";
+import { clearToken, getSession, getToken, isJobRunning } from "@/lib/session";
 
 /**
  * Sends the user to the sign-in page when there is no session or it has expired (the backend issues tokens valid
@@ -35,19 +35,20 @@ export default function SessionGuard({ children }: { children: ReactNode }) {
       }
       done = true;
       setWaiting(false);
-      clearToken();
+      // An expired token stays: it still stops an arm from the sign-in page. One that was refused while valid is useless.
+      if (getSession()) clearToken();
       const next = window.location.pathname + window.location.search;
       router.replace(`/signin?${expired ? "expired=1&" : ""}next=${encodeURIComponent(next)}`);
     };
 
     const interceptor = api.interceptors.response.use(undefined, (error) => {
-      if (errorStatus(error) === 401) leave(true);
+      if (errorStatus(error) === 401) leave(getToken() !== null); // no token: the user signed out
       return Promise.reject(error);
     });
 
     const session = getSession();
     if (!session) {
-      leave(localStorage.getItem("access_token") !== null);
+      leave(getToken() !== null);
     } else {
       setSignedIn(true);
       // setTimeout overflows above ~24.8 days; tokens here last hours.
@@ -65,9 +66,9 @@ export default function SessionGuard({ children }: { children: ReactNode }) {
     <>
       {signedIn && children}
       {waiting && (
-        <div role="alert" className="fixed inset-x-0 bottom-0 z-50 flex items-center justify-center gap-2 bg-warning px-4 py-2 text-sm font-medium text-warning-foreground">
+        <div role="alert" className="fixed inset-x-0 top-0 z-50 flex items-center justify-center gap-2 bg-warning px-4 py-2 text-sm font-medium text-warning-foreground">
           <TriangleAlert className="size-4 shrink-0" />
-          Your session has expired. You can still stop the robot here; you will be asked to sign in when the job ends.
+          Your session has ended. You can still stop the robot; you will be asked to sign in when the job is over.
         </div>
       )}
     </>

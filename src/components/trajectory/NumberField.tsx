@@ -50,17 +50,17 @@ export default function NumberField({
 
   return (
     <label className="block">
-      {label && <span className="block text-xs font-medium text-muted-foreground mb-1.5">{label}</span>}
+      {label && <span className="block mb-1.5 text-sm font-semibold text-muted-foreground">{label}</span>}
       <div
-        className={`flex items-center rounded-md border shadow-sm transition-colors focus-within:ring-1 focus-within:ring-ring ${
-          invalid ? "border-destructive bg-destructive/5" : "border-input bg-transparent"
+        className={`flex items-center rounded-md border transition-colors focus-within:ring-2 focus-within:ring-ring ${
+          invalid ? "border-destructive bg-destructive/5" : "border-input bg-card"
         }`}
       >
         <input
           type="number"
           inputMode="decimal"
           aria-label={ariaLabel ?? label}
-          className={`w-full min-w-0 bg-transparent outline-none tabular-nums [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none ${compact ? "px-1.5 py-1 text-sm" : "px-2.5 py-1.5"}`}
+          className={`w-full min-w-0 bg-transparent outline-none tabular-nums [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none ${compact ? "px-1.5 py-1 text-sm" : "h-10 px-2.5"}`}
           value={text}
           step={step}
           min={min}
@@ -71,9 +71,9 @@ export default function NumberField({
           }}
           onBlur={() => setText(format(value))}
         />
-        {unit && <span className="pr-2 text-xs text-muted-foreground/80 select-none">{unit}</span>}
+        {unit && <span className="pr-2 select-none text-sm text-muted-foreground">{unit}</span>}
       </div>
-      {hint && <span className="block text-[11px] text-muted-foreground/80 mt-0.5">{hint}</span>}
+      {hint && <span className="block mt-0.5 text-xs text-muted-foreground">{hint}</span>}
     </label>
   );
 }

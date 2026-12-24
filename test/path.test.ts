@@ -61,6 +61,39 @@ test("inverse kinematics gives joints that lead back to the same pose", () => {
   assert.equal(solveIK(new Matrix4().setPosition(new Vector3(3, 0, 0.3)), HOME_JOINTS), null);
 });
 
+test("the tip of a tool must stay above the table", () => {
+  const low = [point(-0.6, 0, 0.1), point(-0.6, 0.1, 0.1)];
+  assert.deepEqual(errors(low), []);
+  const issues = analyzeTrajectory(low, null, null, { tool: 0.17 }).issues;
+  assert.match(issues[0].message, /tip of the 170 mm tool would be below the table/);
+  assert.ok(!pathIsClear(checkPath({ tool: 0.17 }, low)));
+  assert.ok(pathIsClear(checkPath({ tool: 0.1 }, low))); // may touch it
+});
+
+test("a plain job gets a way to its start around the base, never a straight line through it", () => {
+  // The arm stands on one side of the robot, the job begins on the other
+  const from = [Math.PI / 2, ...HOME_JOINTS.slice(1)];
+  const job = [point(0, -0.6, 0.3), point(0.1, -0.6, 0.3)];
+  const route = planApproach({ tool: 0 }, job, from);
+  assert.ok(route?.length);
+  let q = from;
+  for (const next of route) {
+    for (let k = 0; k <= 50; k++) {
+      const at = new Vector3().setFromMatrixPosition(forwardKinematics(q.map((x, i) => x + ((next[i] - x) * k) / 50)));
+      assert.ok(Math.hypot(at.x, at.y) > 0.25 && at.z > 0.05, `${at.toArray()}`);
+    }
+    q = next;
+  }
+  assert.ok(new Vector3().setFromMatrixPosition(forwardKinematics(q)).distanceTo(new Vector3(0, -0.6, 0.3)) < 1e-3);
+});
+
+test("every ready-made pattern passes the check of the whole arm", () => {
+  for (const { kind } of PATTERNS) {
+    const points = generatePattern(kind, DEFAULT_PARAMS).map((p) => toWaypoint(p, TOOL_DOWN));
+    assert.ok(pathIsClear(checkPath({ tool: 0 }, points)), kind);
+  }
+});
+
 test("the default paint job is reachable, clear of the part, and has a safe way in", () => {
   const plan = buildPlan(DEFAULT_PART, DEFAULT_GUN, autoCover(DEFAULT_PART, DEFAULT_GUN));
   assert.ok(plan.waypoints.length > 10);

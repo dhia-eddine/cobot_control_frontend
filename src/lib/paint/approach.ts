@@ -1,14 +1,14 @@
 import { Matrix4, Quaternion, Vector3 } from "three";
 import type { Waypoint } from "../trajectory/patterns";
-import { bodyClearance, checkPath, HOME_JOINTS, pathIsClear } from "./clearance";
+import { bodyClearance, checkPath, HOME_JOINTS, pathIsClear, type Surroundings } from "./clearance";
 import { forwardKinematics, solveIK } from "./ik";
-import type { PartConfig } from "./parts";
 import { waypointQuaternion } from "./plan";
 
 /**
- * Getting to the first point of a paint job. The robot program only moves in straight lines, and in a straight line the
- * arm keeps the way its elbow and wrist are folded. A job is checked for one way of folding, so before it starts the
- * arm must be brought to exactly that shape, wherever it was left.
+ * Getting to the first point of a job. The robot program only moves in straight lines, and a straight line from wherever
+ * the arm was left could go through the base, the table or the part. The arm also keeps the way its elbow and wrist are
+ * folded in a straight line, and a job is checked for one way of folding. So before it starts, the arm is brought to
+ * exactly that shape by joint moves that were checked.
  */
 
 const ONE = new Vector3(1, 1, 1);
@@ -30,12 +30,12 @@ export function startJoints(waypoints: Waypoint[]): number[] | null {
  * Whether the arm can turn all joints together from a to b without touching anything. An arm that is already very
  * close to the part may leave it, but not come closer.
  */
-export function jointMoveIsClear(part: PartConfig, a: number[], b: number[]): boolean {
+export function jointMoveIsClear(around: Surroundings, a: number[], b: number[]): boolean {
   const n = Math.max(1, Math.ceil(Math.max(...a.map((x, i) => Math.abs(b[i] - x))) / STEP));
-  let last = bodyClearance(part, a);
+  let last = bodyClearance(around, a);
   let leaving = last < 0;
   for (let k = 1; k <= n; k++) {
-    const c = bodyClearance(part, a.map((x, i) => x + ((b[i] - x) * k) / n));
+    const c = bodyClearance(around, a.map((x, i) => x + ((b[i] - x) * k) / n));
     if (c >= 0) leaving = false;
     else if (!leaving || c < last - 1e-4) return false;
     last = c;
@@ -44,10 +44,10 @@ export function jointMoveIsClear(part: PartConfig, a: number[], b: number[]): bo
 }
 
 /** Joint poses to drive through, one after the other, to start the job safely from `from`. Null when there is no safe way. */
-export function planApproach(part: PartConfig, waypoints: Waypoint[], from: number[]): number[][] | null {
+export function planApproach(around: Surroundings, waypoints: Waypoint[], from: number[]): number[][] | null {
   const goal = startJoints(waypoints);
   if (!goal) return null;
-  if (jointMoveIsClear(part, from, goal)) return [goal];
+  if (jointMoveIsClear(around, from, goal)) return [goal];
 
   // Ways out: back off along the gun, or straight up; then over a raised pose
   const T = forwardKinematics(from);
@@ -66,7 +66,7 @@ export function planApproach(part: PartConfig, waypoints: Waypoint[], from: numb
       const route = [...(out ? [out] : []), ...via, goal];
       let q = from;
       if (route.every((next) => {
-        const ok = jointMoveIsClear(part, q, next);
+        const ok = jointMoveIsClear(around, q, next);
         q = next;
         return ok;
       })) return route;
@@ -75,14 +75,14 @@ export function planApproach(part: PartConfig, waypoints: Waypoint[], from: numb
   return null;
 }
 
-/** What to send to the robot to run a saved paint job from `from`, or why it must not run. */
-export function prepareStart(part: PartConfig, waypoints: Waypoint[], from: number[]): { route: number[][] } | { problem: string } {
-  if (!pathIsClear(checkPath(part, waypoints))) {
+/** What to send to the robot to run a saved job from `from`, or why it must not run. */
+export function prepareStart(around: Surroundings, waypoints: Waypoint[], from: number[]): { route: number[][] } | { problem: string } {
+  if (!pathIsClear(checkPath(around, waypoints))) {
     return { problem: "This job is not safe to run: the arm would touch something or get stuck on the way. Open the trajectory with Edit, fix it and save it again." };
   }
-  const route = planApproach(part, waypoints, from);
+  const route = planApproach(around, waypoints, from);
   if (!route) {
-    return { problem: "The arm cannot get from where it is now to the start of this job without touching something. Move it by hand to an open space above the table, then press Start again." };
+    return { problem: "The arm cannot get from where it is now to the start of this job without touching something. Move it by hand to an open space above the table, then try again." };
   }
   return { route };
 }

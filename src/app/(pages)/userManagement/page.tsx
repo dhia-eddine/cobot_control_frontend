@@ -17,7 +17,7 @@ import UserDetailsModal from "@/components/users/UserDetailsModal";
 import { RoleBadge } from "@/components/users/role-badge";
 import api, { errorMessage, errorStatus } from "@/app/services/api";
 import { getInitials } from "@/hooks/use-current-user";
-import { PageHeader } from "@/components/page-header";
+import { Page } from "@/components/page-header";
 import { PaginationBar } from "@/components/pagination-bar";
 import { EmptyState, ErrorAlert } from "@/components/feedback/states";
 import { Button, buttonVariants } from "@/components/ui/button";
@@ -81,26 +81,25 @@ const UserManagement = () => {
 
   const [page, setPage] = useState<number>(1);
   const [lastPage, setLastPage] = useState<number>(1);
-  const [isMobile, setIsMobile] = useState<boolean>(false);
-
+  const [query, setQuery] = useState(""); // what was typed, once the typing stopped
   useEffect(() => {
-    const checkMobile = () => setIsMobile(window.innerWidth <= 640);
-    checkMobile();
-    window.addEventListener("resize", checkMobile);
-    return () => window.removeEventListener("resize", checkMobile);
-  }, []);
+    const id = setTimeout(() => {
+      setQuery(searchTerm.trim());
+      setPage(1);
+    }, 250);
+    return () => clearTimeout(id);
+  }, [searchTerm]);
 
-  const limit = isMobile ? 4 : 8;
+  const limit = 20;
 
   useEffect(() => {
     fetchUsers();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [router, page, limit]);
+  }, [router, page, query]);
 
   const fetchUsers = async () => {
     try {
-      setLoading(true);
-      const response = await api.get<PaginationResponse>("/users", { params: { page, limit } });
+      const response = await api.get<PaginationResponse>("/users", { params: { page, limit, search: query || undefined } });
       setUsers(response.data.data);
       setLastPage(response.data.lastPage);
       setTotal(response.data.total);
@@ -113,7 +112,7 @@ const UserManagement = () => {
       setError(errorMessage(err, "Failed to fetch users. Please try again later."));
       setUsers([]);
       setLastPage(1);
-      console.error("Error fetching users:", err);
+      console.warn("Error fetching users:", err);
     } finally {
       setLoading(false);
     }
@@ -126,7 +125,7 @@ const UserManagement = () => {
       setTotal((t) => (t !== null ? t - 1 : t));
     } catch (err) {
       setError(errorMessage(err, "Failed to delete user. Please try again."));
-      console.error("Error deleting user:", err);
+      console.warn("Error deleting user:", err);
     } finally {
       setPendingDelete(null);
     }
@@ -142,29 +141,16 @@ const UserManagement = () => {
     setUserDetailsModalOpen(true);
   };
 
-  // Local filtering of the current page
-  const filteredUsers = users.filter(
-    (user) =>
-      user.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      user.email.toLowerCase().includes(searchTerm.toLowerCase())
-  );
-
   return (
-    <div className="mx-auto max-w-6xl">
-      <PageHeader
-        title="Users"
-        description={
-          total !== null
-            ? `${total} account${total === 1 ? "" : "s"} with access to Cobot Control.`
-            : "Manage who can access Cobot Control."
-        }
-        actions={
-          <Button onClick={() => setCreateModalOpen(true)}>
-            <Plus /> Add user
-          </Button>
-        }
-      />
-
+    <Page
+      title="Users"
+      description={total !== null && !query ? `${total} ${total === 1 ? "person" : "people"} can sign in.` : undefined}
+      actions={
+        <Button size="lg" onClick={() => setCreateModalOpen(true)}>
+          <Plus /> Add a user
+        </Button>
+      }
+    >
       {error && (
         <ErrorAlert
           message={error}
@@ -200,18 +186,18 @@ const UserManagement = () => {
               </div>
             ))}
           </div>
-        ) : filteredUsers.length === 0 ? (
+        ) : users.length === 0 ? (
           <EmptyState
             className="m-4 border-0"
             icon={<Users />}
-            title={searchTerm ? "No matching users" : "No users yet"}
+            title={query ? "Nobody found" : "No users yet"}
             description={
-              searchTerm
-                ? `Nothing on this page matches “${searchTerm}”.`
-                : "Invite your first operator or administrator."
+              query
+                ? `Nobody has “${query}” in their name or email address.`
+                : "Add your first operator or administrator."
             }
             action={
-              !searchTerm && (
+              !query && (
                 <Button onClick={() => setCreateModalOpen(true)}>
                   <Plus /> Add user
                 </Button>
@@ -231,7 +217,7 @@ const UserManagement = () => {
               </TableRow>
             </TableHeader>
             <TableBody>
-              {filteredUsers.map((user) => (
+              {users.map((user) => (
                 <TableRow key={user.id}>
                   <TableCell className="pl-4">
                     <button
@@ -239,15 +225,15 @@ const UserManagement = () => {
                       onClick={() => openUserDetailsModal(user)}
                     >
                       <Avatar>
-                        <AvatarFallback className="bg-primary/10 text-primary">
+                        <AvatarFallback className="bg-foreground font-bold text-background">
                           {getInitials(user.name, user.email)}
                         </AvatarFallback>
                       </Avatar>
                       <span className="min-w-0">
-                        <span className="block truncate font-medium hover:underline">
+                        <span className="block truncate font-bold hover:underline">
                           {user.name}
                         </span>
-                        <span className="block truncate text-xs text-muted-foreground md:hidden">
+                        <span className="block truncate text-sm text-muted-foreground md:hidden">
                           {user.email}
                         </span>
                       </span>
@@ -346,7 +332,7 @@ const UserManagement = () => {
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
-    </div>
+    </Page>
   );
 };
 

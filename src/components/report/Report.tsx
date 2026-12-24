@@ -3,6 +3,7 @@ import { useEffect, useMemo, useState } from "react";
 import { addDays, endOfDay, format, startOfDay } from "date-fns";
 import { FileDown, Loader2 } from "lucide-react";
 import type { Kpi } from "@/app/(pages)/cobots/[reference]/types";
+import api, { errorMessage } from "@/app/services/api";
 import { ErrorAlert } from "@/components/feedback/states";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -29,15 +30,38 @@ async function logoDataUrl(): Promise<string | undefined> {
 }
 
 interface Props {
-  jobs: Kpi[];
   glue: GlueOverview | null;
   cobotReference: string;
   onClose: () => void;
 }
 
-/** Choose a period, see the PDF, download it. Mount it only while open: it works on the data of that moment. */
-export default function Report({ jobs: live, glue: liveGlue, cobotReference, onClose }: Props) {
-  const [{ jobs, glue }] = useState({ jobs: live, glue: liveGlue });
+/** Loads every job first: the page behind it only has the period it shows. */
+export default function Report(props: Props) {
+  const [jobs, setJobs] = useState<Kpi[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => {
+    api
+      .get<Kpi[]>(`/cobots/${props.cobotReference}/kpis`)
+      .then(({ data }) => setJobs(data))
+      .catch((err) => setError(errorMessage(err, "Could not load the jobs.")));
+  }, [props.cobotReference]);
+  if (jobs) return <ReportDialog {...props} jobs={jobs} />;
+  return (
+    <Dialog open onOpenChange={(open) => !open && props.onClose()}>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>Export report</DialogTitle>
+          <DialogDescription>{error ? "" : "Loading the jobs…"}</DialogDescription>
+        </DialogHeader>
+        {error && <ErrorAlert message={error} />}
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+/** Choose a period, see the PDF, download it. Works on the data of the moment in which it was opened. */
+function ReportDialog({ jobs, glue: liveGlue, cobotReference, onClose }: Props & { jobs: Kpi[] }) {
+  const [glue] = useState(liveGlue);
   const cobot = decodeURIComponent(cobotReference);
   const presets = useMemo(() => {
     const today = new Date();
@@ -74,7 +98,7 @@ export default function Report({ jobs: live, glue: liveGlue, cobotReference, onC
         url = URL.createObjectURL(pdf.output("blob"));
         setPdfUrl(url);
       } catch (err) {
-        console.error("Error building the report:", err);
+        console.warn("Error building the report:", err);
         if (!cancelled) setFailed(true);
       }
     }, 250);
@@ -149,7 +173,7 @@ export default function Report({ jobs: live, glue: liveGlue, cobotReference, onC
           </div>
         </div>
         <div className="hidden h-[min(85vh,52rem)] flex-col border-l bg-muted md:flex">
-          <div className="border-b bg-background px-5 py-3.5 text-sm font-medium">Preview</div>
+          <div className="border-b bg-card px-5 py-3.5 text-sm font-bold">Preview</div>
           {pdfUrl ? (
             <iframe title="Report preview" src={`${pdfUrl}#toolbar=0&navpanes=0&view=FitH`} className="min-h-0 w-full flex-1" />
           ) : (

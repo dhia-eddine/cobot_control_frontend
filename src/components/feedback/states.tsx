@@ -19,7 +19,7 @@ export function ErrorAlert({
       {onDismiss && (
         <button
           onClick={onDismiss}
-          className="absolute right-3 top-3 rounded-sm px-1 text-destructive/70 hover:text-destructive"
+          className="absolute right-3 top-3 rounded-sm px-1 text-destructive hover:bg-destructive/10"
           aria-label="Dismiss"
         >
           ×
@@ -45,16 +45,16 @@ export function EmptyState({
   return (
     <div
       className={cn(
-        "flex flex-col items-center justify-center rounded-xl border border-dashed bg-background px-6 py-14 text-center",
+        "flex flex-col items-center justify-center rounded-[4px] border-2 border-dashed border-input px-6 py-16 text-center",
         className
       )}
     >
-      <div className="mb-4 flex size-12 items-center justify-center rounded-full bg-muted text-muted-foreground [&_svg]:size-5">
+      <div className="mb-4 [&_svg]:size-10 [&_svg]:stroke-[1.4]">
         {icon}
       </div>
-      <h3 className="font-medium">{title}</h3>
+      <h3 className="type-wide text-2xl font-extrabold">{title}</h3>
       {description && (
-        <p className="mt-1 max-w-sm text-sm text-muted-foreground">
+        <p className="mt-2 max-w-md text-muted-foreground">
           {description}
         </p>
       )}

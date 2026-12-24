@@ -32,15 +32,31 @@ const JOINT_SPEED = [120, 120, 180, 180, 180, 180].map((d) => (d * 0.8 * Math.PI
 const JOINT_LIMIT = (350 * Math.PI) / 180; // the joints stop at 360
 const v = () => new Vector3();
 
-/** Points along the arm and gun with the radius of the body around them (base frame). */
-function bodyPoints(q: number[]): { p: Vector3; r: number; own: boolean }[] {
+/**
+ * What the arm must keep clear of, and what it carries: a part to paint, with the spray gun on the flange, or an empty
+ * table and a tool of some length (m).
+ */
+export type Surroundings = PartConfig | { tool: number };
+const isPart = (s: Surroundings): s is PartConfig => "kind" in s;
+
+interface Body {
+  p: Vector3;
+  r: number;
+  /** Moves with the wrist, so it can come close to the base. */
+  own: boolean;
+  /** Made to touch things on the table. */
+  tip?: boolean;
+}
+
+/** Points along the arm and tool with the radius of the body around them (base frame). `tool`: its length, or null for the spray gun. */
+function bodyPoints(q: number[], tool: number | null): Body[] {
   const F = linkFrames(q);
   const O = F.map((m) => v().setFromMatrixPosition(m));
   const side = v().setFromMatrixColumn(F[0], 2); // the arm links sit beside the joint axes
-  const out: { p: Vector3; r: number; own: boolean }[] = [];
-  const add = (a: Vector3, b: Vector3, r: number, own: boolean) => {
+  const out: Body[] = [];
+  const add = (a: Vector3, b: Vector3, r: number, own: boolean, tip = false) => {
     const n = Math.max(1, Math.ceil(a.distanceTo(b) / 0.03));
-    for (let i = 0; i <= n; i++) out.push({ p: v().lerpVectors(a, b, i / n), r, own });
+    for (let i = 0; i <= n; i++) out.push({ p: v().lerpVectors(a, b, i / n), r, own, tip });
   };
   add(O[0].clone().addScaledVector(side, 0.176), O[1].clone().addScaledVector(side, 0.176), 0.075, false);
   add(O[1].clone().addScaledVector(side, 0.04), O[2].clone().addScaledVector(side, 0.04), 0.06, false);
@@ -48,6 +64,10 @@ function bodyPoints(q: number[]): { p: Vector3; r: number; own: boolean }[] {
   add(O[3], O[4], 0.052, true);
   add(O[4], O[5], 0.048, true);
   const at = (x: number, y: number, z: number) => v().set(x, y, z).applyMatrix4(F[5]);
+  if (tool !== null) {
+    if (tool > 0) add(O[5], at(0, 0, tool), 0.03, true, true);
+    return out;
+  }
   add(O[5], at(0, 0, 0.12), 0.034, true);
   add(at(0, 0, 0.12), at(0, 0, GUN_LENGTH), 0.018, true);
   add(at(RESERVOIR[0], RESERVOIR[1], 0.03), at(RESERVOIR[0], RESERVOIR[1], 0.115), 0.028, true);
@@ -57,7 +77,19 @@ function bodyPoints(q: number[]): { p: Vector3; r: number; own: boolean }[] {
 const RESERVOIR = [0.062, 0];
 
 /** Free distance (m) around the arm and gun after the safety margin; negative = too close to the part, stand, floor or the arm itself. */
-function freeSpace(part: PartConfig): (q: number[]) => number {
+function freeSpace(around: Surroundings): (q: number[]) => number {
+  if (!isPart(around)) {
+    return (q) => {
+      let free = Infinity;
+      for (const { p, r, own, tip } of bodyPoints(q, around.tool)) {
+        // A tool may touch the table, and a bare flange may come close to it
+        free = Math.min(free, p.z - (tip ? 0 : own ? Math.min(r, 0.03) : r) + 1e-6);
+        if (own && p.z < 0.3) free = Math.min(free, Math.hypot(p.x, p.y) - 0.1 - r); // robot base
+      }
+      return Math.min(free, selfClearance(q, around.tool));
+    };
+  }
+  const part = around;
   const inv = partMatrix(part).invert();
   const S = part.size / 1000;
   const [hu, hv] = partHalf(part.kind).map((x) => x * S);
@@ -68,20 +100,20 @@ function freeSpace(part: PartConfig): (q: number[]) => number {
     Math.hypot(Math.max(0, Math.abs(p.x) - hx), Math.max(0, Math.abs(p.y) - hy), Math.max(0, z0 - p.z, p.z - z1));
   return (q) => {
     let free = Infinity;
-    for (const { p, r, own } of bodyPoints(q)) {
+    for (const { p, r, own } of bodyPoints(q, null)) {
       free = Math.min(free, p.z - r); // floor
       if (own && p.z < 0.3) free = Math.min(free, Math.hypot(p.x, p.y) - 0.1 - r); // robot base
       if (p.z < part.z) free = Math.min(free, Math.hypot(p.x - part.x, p.y - part.y) - 0.038 - r - MARGIN); // pedestal
       local.copy(p).applyMatrix4(inv);
       free = Math.min(free, boxDist(local, hu, hv, 0, top) - r - MARGIN, boxDist(local, fw, fh, -0.015, 0) - r - MARGIN);
     }
-    return Math.min(free, selfClearance(q));
+    return Math.min(free, selfClearance(q, null));
   };
 }
-export const bodyClearance = (part: PartConfig, q: number[]) => freeSpace(part)(q);
+export const bodyClearance = (around: Surroundings, q: number[]) => freeSpace(around)(q);
 
-/** Free distance between the wrist with the gun and the two long arm links. */
-function selfClearance(q: number[]): number {
+/** Free distance between the wrist with its tool and the two long arm links. */
+function selfClearance(q: number[], length: number | null): number {
   const F = linkFrames(q), O = F.map((m) => v().setFromMatrixPosition(m));
   const side = v().setFromMatrixColumn(F[0], 2);
   const beside = (p: Vector3, d: number) => p.clone().addScaledVector(side, d);
@@ -90,8 +122,8 @@ function selfClearance(q: number[]): number {
     // The last part of the forearm carries the wrist, so it cannot be hit by it
     { line: new Line3(beside(O[1], 0.04), beside(O[1].clone().lerp(O[2], 0.72), 0.04)), r: 0.06 },
   ];
-  const tool = [0.05, 0.12, GUN_LENGTH].map((z) => v().set(0, 0, z).applyMatrix4(F[5]));
-  const vessel = [0.03, 0.115].map((z) => v().set(RESERVOIR[0], RESERVOIR[1], z).applyMatrix4(F[5]));
+  const tool = (length === null ? [0.05, 0.12, GUN_LENGTH] : [length / 2, length]).map((z) => v().set(0, 0, z).applyMatrix4(F[5]));
+  const vessel = (length === null ? [0.03, 0.115] : []).map((z) => v().set(RESERVOIR[0], RESERVOIR[1], z).applyMatrix4(F[5]));
   const near = v();
   let free = Infinity;
   for (const [p, r] of [[O[4], 0.05], [O[5], 0.048], ...tool.map((t) => [t, 0.03]), ...vessel.map((t) => [t, 0.028])] as [Vector3, number][]) {
@@ -104,9 +136,9 @@ function selfClearance(q: number[]): number {
  * Follows the robot's straight moves and looks for reach, flip and collision problems. The arm keeps its shape
  * (wrist above or below the gun) during straight moves, so the path is followed from `start`, first move included.
  */
-export function checkPath(part: PartConfig, waypoints: Waypoint[], start: number[] = HOME_JOINTS, step = FINE): PathCheck {
+export function checkPath(around: Surroundings, waypoints: Waypoint[], start: number[] = HOME_JOINTS, step = FINE): PathCheck {
   const res: PathCheck = { unreachable: [], flips: [], collisions: [] };
-  const space = freeSpace(part);
+  const space = freeSpace(around);
   const hits = (q: number[]) => space(q) < 0;
 
   const from = linkFrames(start)[5];

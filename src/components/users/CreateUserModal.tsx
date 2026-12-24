@@ -97,7 +97,7 @@ export const CreateUserModal: React.FC<CreateUserModalProps> = ({
       close();
     } catch (err) {
       setError(errorMessage(err, "Failed to create user. Please try again."));
-      console.error("Error creating user:", err);
+      console.warn("Error creating user:", err);
     } finally {
       setSubmitting(false);
     }

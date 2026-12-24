@@ -12,7 +12,7 @@ export function Dot({ color }: { color: string }) {
 /** Refills and level corrections. `names` adds a column saying which glue. */
 export default function GlueHistory({ events, names }: { events: GlueEvent[]; names?: GlueColor[] }) {
   return (
-    <div className="max-h-96 overflow-auto rounded-lg border">
+    <div className="max-h-96 overflow-auto rounded-[4px] bg-card">
       <Table>
         <TableHeader>
           <TableRow className="hover:bg-transparent">

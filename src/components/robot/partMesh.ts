@@ -187,7 +187,8 @@ export function createPartMesh(kind: PartKind, field: PaintField): PartMesh {
   return {
     root,
     surface,
-    setGlueColor: (c) => void uniforms.uGlue.value.set(c),
+    // A little darker than its swatch: the lamps of the room make up for it
+    setGlueColor: (c) => void uniforms.uGlue.value.set(c).multiplyScalar(0.72),
     refresh: () => void (map.needsUpdate = true),
     dispose: () => trash.forEach((x) => x.dispose()),
   };

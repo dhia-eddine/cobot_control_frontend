@@ -58,9 +58,9 @@ export function buildReport({ cobot, jobs: all, glue, start, end, withJobs, logo
   text(`${cobot}  ·  ${period}`, PAGE.margin, 25, 10.5, MUTED);
 
   // --- Headline numbers ---
-  const perPart = t.paintJobs ? `${formatVolume(t.glue / t.paintJobs)} per paint job` : "No parts painted";
+  const perPart = t.parts ? `${formatVolume(t.partsGlue / t.parts)} per part` : "No parts painted";
   const cards = [
-    ["Parts", String(t.parts), t.jobs > t.parts ? `${t.jobs - t.parts} more jobs did not finish` : `${t.paintJobs} painted`],
+    ["Parts painted", String(t.parts), `${t.completed} of ${t.jobs} jobs finished`],
     ["Glue used", formatVolume(t.glue), perPart],
     ["Robot time", formatDuration(t.robotS), `${formatDuration(t.sprayS)} spraying`],
     ["Average time per part", t.parts ? formatDuration(t.partsS / t.parts) : "-", t.sprayS ? `${formatVolume(t.glue / (t.sprayS / 60))}/min while spraying` : "Start to finish"],
@@ -138,7 +138,7 @@ export function buildReport({ cobot, jobs: all, glue, start, end, withJobs, logo
     { name: "Spraying", color: ACTIVITY, value: (b) => b.spraying / k },
     { name: "Moving without spraying", color: ACTIVITY_SOFT, value: (b) => b.moving / k },
   ], PAGE.margin, 132, half, 58, "No jobs in this period");
-  chart("Parts", "Jobs that ran to their end", [{ name: "Parts", color: ACTIVITY, value: (b) => b.parts }], PAGE.margin + half + gap, 132, half, 58, "No jobs in this period", true);
+  chart("Jobs that finished", "Painted parts, and movements without glue", [{ name: "Parts", color: ACTIVITY, value: (b) => b.parts }, { name: "Movements", color: ACTIVITY_SOFT, value: (b) => b.movements }], PAGE.margin + half + gap, 132, half, 58, "No jobs in this period", true);
 
   // --- Glue by colour ---
   const table = {
@@ -191,7 +191,7 @@ export function buildReport({ cobot, jobs: all, glue, start, end, withJobs, logo
         formatDuration(jobSeconds(j)),
         isCompleted(j) ? "Completed" : j.outcome === "failed" ? "Failed" : "Stopped",
       ]),
-      foot: [["Total", "", "", formatVolume(t.glue), formatDuration(t.sprayS), formatDuration(t.robotS), `${t.parts} completed`]],
+      foot: [["Total", "", "", formatVolume(t.glue), formatDuration(t.sprayS), formatDuration(t.robotS), `${t.completed} completed`]],
       footStyles: { fontStyle: "bold", textColor: INK, fillColor: PANEL },
       columnStyles: { 0: { cellWidth: 14, textColor: MUTED }, 1: { cellWidth: 36 }, 2: { cellWidth: 40 }, 3: { halign: "right" }, 4: { halign: "right" }, 5: { halign: "right" }, 6: { cellWidth: 26 } },
       didParseCell: (d) => {

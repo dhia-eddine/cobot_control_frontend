@@ -3,11 +3,11 @@ import { Badge } from "@/components/ui/badge";
 
 export function RoleBadge({ role }: { role: "admin" | "operator" }) {
   return role === "admin" ? (
-    <Badge className="border-transparent bg-violet-500/10 text-violet-700">
-      <ShieldCheck /> Admin
+    <Badge>
+      <ShieldCheck /> Administrator
     </Badge>
   ) : (
-    <Badge className="border-transparent bg-sky-500/10 text-sky-700">
+    <Badge variant="secondary">
       <Wrench /> Operator
     </Badge>
   );

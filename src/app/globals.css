@@ -2,71 +2,170 @@
 @tailwind components;
 @tailwind utilities;
 
+/*
+ * The room is the signal. The robot's page has no frame around the arm: the arm stands in the page, and the page has the
+ * colour of the machine's state, so it can be read from the other end of the workshop.
+ * Green, amber, red and blue mean only that. Buttons that are not about the machine are ink; teal is the brand.
+ */
 @layer base {
   :root {
-    /* shadcn/ui "zinc" base with a teal brand primary */
-    --background: 0 0% 100%;
-    --foreground: 240 10% 3.9%;
+    /* Paper: everything that is read or filled in */
+    --background: 180 10% 93%;
+    --foreground: 195 22% 8%;
     --card: 0 0% 100%;
-    --card-foreground: 240 10% 3.9%;
+    --card-foreground: 195 22% 8%;
     --popover: 0 0% 100%;
-    --popover-foreground: 240 10% 3.9%;
-    --primary: 174 84% 32%;
+    --popover-foreground: 195 22% 8%;
+    --primary: 195 22% 10%;
     --primary-foreground: 0 0% 100%;
-    --secondary: 240 4.8% 95.9%;
-    --secondary-foreground: 240 5.9% 10%;
-    --muted: 240 4.8% 95.9%;
-    --muted-foreground: 240 3.8% 46.1%;
-    --accent: 240 4.8% 95.9%;
-    --accent-foreground: 240 5.9% 10%;
-    --destructive: 0 72% 51%;
-    --destructive-foreground: 0 0% 98%;
-    --success: 142 71% 36%;
-    --success-foreground: 0 0% 100%;
-    --warning: 38 92% 50%;
-    --warning-foreground: 26 83% 14%;
-    --border: 240 5.9% 90%;
-    --input: 240 5.9% 90%;
-    --ring: 174 84% 32%;
-    --radius: 0.625rem;
+    --secondary: 180 9% 89%;
+    --secondary-foreground: 195 22% 10%;
+    --muted: 180 12% 95%;
+    --muted-foreground: 190 8% 34%;
+    --accent: 180 9% 89%;
+    --accent-foreground: 195 22% 8%;
+    --border: 180 7% 84%;
+    --input: 185 6% 58%;
+    --ring: 177 100% 27%;
+    --radius: 0.25rem;
 
-    --sidebar: 0 0% 98.5%;
-    --sidebar-foreground: 240 5.3% 26.1%;
-    --sidebar-accent: 240 4.8% 93%;
-    --sidebar-accent-foreground: 240 5.9% 10%;
-    --sidebar-border: 240 5.9% 90%;
+    /* Text and thin marks on paper; the fills are below */
+    --brand: 177 100% 24%;
+    --destructive: 356 78% 41%;
+    --destructive-foreground: 0 0% 100%;
+    --success: 154 80% 23%;
+    --success-foreground: 0 0% 100%;
+    --warning: 41 100% 52%;
+    --warning-foreground: 40 45% 7%;
+    --warning-strong: 28 100% 28%;
+    --info: 222 80% 42%;
+
+    /* Machine state */
+    --run: 154 88% 25%;
+    --pause: 41 100% 52%;
+    --stop: 355 78% 45%;
+    --act: 222 78% 46%;
+
+    /* The desk at the bottom of the robot's page, where the hand is: dark in every room, so that Stop stands out in a red one */
+    --stage: 195 25% 7%;
+    --stage-raised: 195 20% 11%;
+    --stage-line: 195 12% 25%;
+    --stage-foreground: 180 14% 95%;
+    --stage-muted: 185 9% 69%;
+  }
+
+  /* The room without a state. Also spelled out for a neutral room inside of a coloured one, such as a simulation */
+  :root,
+  [data-room="ready"] {
+    --room: 180 10% 90%;
+    --room-lit: 180 20% 97%;
+    --room-ink: 195 22% 8%;
+    --room-path: 177 100% 30%;
+    --logo-mark: 176 100% 33%;
+    --logo-ink: 220 2% 35%;
   }
 
   .dark {
-    --background: 240 10% 3.9%;
-    --foreground: 0 0% 98%;
-    --card: 240 10% 5.5%;
-    --card-foreground: 0 0% 98%;
-    --popover: 240 10% 5.5%;
-    --popover-foreground: 0 0% 98%;
-    --primary: 172 66% 45%;
-    --primary-foreground: 240 10% 3.9%;
-    --secondary: 240 3.7% 15.9%;
-    --secondary-foreground: 0 0% 98%;
-    --muted: 240 3.7% 15.9%;
-    --muted-foreground: 240 5% 64.9%;
-    --accent: 240 3.7% 15.9%;
-    --accent-foreground: 0 0% 98%;
-    --destructive: 0 62.8% 50%;
-    --destructive-foreground: 0 0% 98%;
-    --success: 142 60% 45%;
-    --success-foreground: 240 10% 3.9%;
-    --warning: 38 92% 50%;
-    --warning-foreground: 26 83% 14%;
-    --border: 240 3.7% 15.9%;
-    --input: 240 3.7% 15.9%;
-    --ring: 172 66% 45%;
+    --background: 188 52% 7%;
+    --foreground: 175 24% 93%;
+    --card: 189 42% 13%;
+    --card-foreground: 175 24% 93%;
+    --popover: 189 40% 16%;
+    --popover-foreground: 175 24% 93%;
+    --primary: 175 24% 93%;
+    --primary-foreground: 190 50% 8%;
+    --secondary: 189 34% 20%;
+    --secondary-foreground: 175 24% 93%;
+    --muted: 189 38% 17%;
+    --muted-foreground: 183 16% 69%;
+    --accent: 189 34% 21%;
+    --accent-foreground: 175 24% 93%;
+    --border: 189 28% 24%;
+    --input: 187 20% 41%;
+    --ring: 174 75% 48%;
 
-    --sidebar: 240 10% 5.5%;
-    --sidebar-foreground: 240 4.8% 85%;
-    --sidebar-accent: 240 3.7% 15.9%;
-    --sidebar-accent-foreground: 0 0% 98%;
-    --sidebar-border: 240 3.7% 15.9%;
+    --brand: 174 70% 52%;
+    --destructive: 356 92% 71%;
+    --destructive-foreground: 0 0% 8%;
+    --success: 152 58% 56%;
+    --success-foreground: 0 0% 8%;
+    --warning-strong: 41 100% 62%;
+    --info: 217 95% 75%;
+
+    --run: 154 86% 21%;
+    --stop: 355 80% 41%;
+    --act: 222 78% 41%;
+
+    --stage: 192 60% 3%;
+    --stage-raised: 191 45% 6%;
+    --stage-line: 190 26% 21%;
+  }
+  .dark,
+  .dark [data-room="ready"] {
+    --room: 188 54% 9%;
+    --room-lit: 187 48% 15%;
+    --room-ink: 175 24% 93%;
+    --room-path: 172 82% 55%;
+    --logo-mark: 176 100% 36%;
+    --logo-ink: 175 24% 93%;
+  }
+
+  /* One ink in the coloured rooms: teal would be lost in them, and it would look like a state */
+  [data-room="run"],
+  [data-room="pause"],
+  [data-room="stop"],
+  [data-room="act"],
+  [data-room="busy"],
+  [data-room="off"] {
+    --logo-mark: var(--room-ink);
+    --logo-ink: var(--room-ink);
+  }
+  [data-room="run"] {
+    --room: var(--run);
+    --room-lit: 154 78% 31%;
+    --room-ink: 0 0% 100%;
+    --room-path: 0 0% 100%;
+  }
+  [data-room="pause"] {
+    --room: var(--pause);
+    --room-lit: 42 100% 60%;
+    --room-ink: 40 45% 7%;
+    --room-path: 40 45% 7%;
+  }
+  [data-room="stop"] {
+    --room: var(--stop);
+    --room-lit: 355 74% 51%;
+    --room-ink: 0 0% 100%;
+    --room-path: 0 0% 100%;
+  }
+  [data-room="act"],
+  [data-room="busy"] {
+    --room: var(--act);
+    --room-lit: 221 78% 53%;
+    --room-ink: 0 0% 100%;
+    --room-path: 0 0% 100%;
+  }
+  [data-room="off"] {
+    --room: 185 7% 78%;
+    --room-lit: 185 9% 83%;
+    --room-ink: 195 22% 8%;
+    --room-path: 177 100% 30%;
+  }
+  .dark [data-room="off"] {
+    --room: 190 16% 15%;
+    --room-lit: 190 16% 18%;
+    --room-ink: 175 24% 93%;
+    --room-path: 172 82% 55%;
+  }
+  .dark [data-room="run"] {
+    --room-lit: 154 78% 26%;
+  }
+  .dark [data-room="stop"] {
+    --room-lit: 355 74% 46%;
+  }
+  .dark [data-room="act"],
+  .dark [data-room="busy"] {
+    --room-lit: 221 74% 48%;
   }
 }
 
@@ -74,20 +173,82 @@
   * {
     @apply border-border;
   }
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: hsl(var(--foreground) / 0.28) transparent;
+  }
+  html {
+    color-scheme: light;
+  }
+  html.dark {
+    color-scheme: dark;
+  }
   body {
     @apply bg-background text-foreground antialiased;
-    font-feature-settings: "rlig" 1, "calt" 1;
+  }
+  h1,
+  h2,
+  h3 {
+    text-wrap: balance;
+  }
+  ::selection {
+    background: hsl(var(--foreground));
+    color: hsl(var(--background));
   }
 }
 
-/* Glue moving in the tanks: the wave repeats every quarter of its width */
-@keyframes glue-wave {
+@layer utilities {
+  /* Archivo's width axis: wide for what must be read from far, narrow for labels next to numbers */
+  .type-wide {
+    font-stretch: 125%;
+    letter-spacing: -0.015em;
+  }
+  .type-narrow {
+    font-stretch: 84%;
+  }
+  /* The wall of the room, brighter where the lamp stands, and its floor */
+  .room-wall {
+    background: linear-gradient(to bottom, transparent 58%, hsl(0 0% 0% / 0.07) 100%),
+      radial-gradient(ellipse 70% 75% at 56% 44%, hsl(var(--room-lit)), hsl(var(--room)) 78%);
+    background-color: hsl(var(--room));
+  }
+  .hatched-room {
+    background-image: repeating-linear-gradient(-45deg, hsl(var(--room-ink) / 0.06) 0 26px, transparent 26px 60px);
+  }
+  /* Nothing is known about this machine */
+  .hatched {
+    background-image: repeating-linear-gradient(-45deg, hsl(var(--foreground) / 0.07) 0 8px, transparent 8px 18px);
+  }
+}
+
+/* A new state floods the room from the foot of the robot. A stop does not wait for that: it is there at once. */
+@keyframes flood {
+  from {
+    clip-path: circle(0 at var(--flood-x, 50%) var(--flood-y, 70%));
+  }
   to {
-    transform: translateX(-25%);
+    clip-path: circle(150% at var(--flood-x, 50%) var(--flood-y, 70%));
+  }
+}
+@keyframes word-in {
+  from {
+    transform: translateY(0.18em); /* never faded: the state can be read from the first moment */
+  }
+}
+/* The lamp of a running robot */
+@keyframes lamp {
+  50% {
+    opacity: 0.35;
   }
 }
 @media (prefers-reduced-motion: no-preference) {
-  .glue-wave {
-    animation: glue-wave 5s linear infinite;
+  .flood {
+    animation: flood 750ms cubic-bezier(0.4, 0, 0.1, 1);
+  }
+  .word-in {
+    animation: word-in 520ms cubic-bezier(0.2, 0.7, 0.1, 1) backwards;
+  }
+  .lamp-on {
+    animation: lamp 1.6s ease-in-out infinite;
   }
 }

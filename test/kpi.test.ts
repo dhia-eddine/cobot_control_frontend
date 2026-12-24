@@ -1,22 +1,38 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import type { Kpi } from "@/app/(pages)/cobots/[reference]/types";
-import { formatDuration, summarize, summarizeSpan, totals } from "@/lib/kpi";
+import { formatDuration, neededSince, summarize, summarizeSpan, totals } from "@/lib/kpi";
 
 const at = (day: number, hour: number, minutes = 0) => new Date(2026, 2, day, hour, minutes).toISOString();
 let id = 0;
 const job = (day: number, hour: number, minutes: number, more: Partial<Kpi> = {}) =>
   ({ id: ++id, startDate: at(day, hour), endDate: at(day, hour, minutes), sprayingTime: null, quantityGlueUsed: null, glueColor: null, ...more }) as Kpi;
 
-test("only jobs that ran to their end are parts, but all glue and time counts", () => {
+test("a part is a paint job that ran to its end; all glue and time counts", () => {
   const t = totals([
     job(10, 8, 2, { outcome: "completed", quantityGlueUsed: 0.1, sprayingTime: 60 }),
-    job(10, 9, 4), // from before outcomes were recorded
+    job(10, 9, 4), // a movement, from before outcomes were recorded
     job(10, 10, 1, { outcome: "stopped", quantityGlueUsed: 0.05, sprayingTime: 30 }),
     job(10, 11, 1, { outcome: "failed" }),
   ]);
-  assert.deepEqual([t.jobs, t.parts, t.paintJobs, t.partsS, t.robotS, t.sprayS], [4, 2, 2, 360, 480, 90]);
-  assert.ok(Math.abs(t.glue - 0.15) < 1e-9);
+  assert.deepEqual([t.jobs, t.completed, t.parts, t.paintJobs, t.partsS, t.robotS, t.sprayS], [4, 2, 1, 2, 120, 480, 90]);
+  assert.ok(Math.abs(t.glue - 0.15) < 1e-9 && Math.abs(t.partsGlue - 0.1) < 1e-9);
+});
+
+test("a pause is not work", () => {
+  assert.equal(totals([job(10, 8, 2, { pausedTime: 90, quantityGlueUsed: 0.1 })]).partsS, 30);
+});
+
+test("asks the server for enough to compare with the time before", () => {
+  const now = new Date(2026, 2, 10, 12);
+  for (const range of ["day", "week", "month", "year"] as const) {
+    const since = neededSince(range, now)!;
+    const early = { ...job(1, 0, 1), startDate: since, endDate: since } as Kpi; // the oldest one that is asked for
+    const before = { ...early, startDate: new Date(since.getTime() - 1000) } as Kpi;
+    assert.equal(summarize([early], range, now).before!.jobs, 1, range);
+    assert.equal(summarize([before], range, now).before!.jobs, 0, range);
+  }
+  assert.equal(neededSince("all", now), null);
 });
 
 test("plain moves have no spraying time", () => {

@@ -1,62 +1,110 @@
 "use client";
-import { useCallback, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import { useParams } from "next/navigation";
 import Link from "next/link";
-import { ArrowLeft, Droplets, Gauge, Network, Route, Sliders, Square } from "lucide-react";
-import cobotImg from "@/lib/images/cobot_img.png";
+import { ArrowLeft } from "lucide-react";
 import api, { errorMessage, errorStatus } from "@/app/services/api";
-import { Button } from "@/components/ui/button";
-import { Skeleton } from "@/components/ui/skeleton";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Boundary } from "@/components/feedback/Boundary";
 import { ErrorAlert } from "@/components/feedback/states";
-import { describe } from "@/lib/robot-state";
-import { RobotBadge, StatusBadge } from "@/components/robot/RobotBadge";
+import { useRobots } from "@/components/shell/RobotsProvider";
+import { WallMessage } from "@/components/feedback/WallMessage";
+import { Button } from "@/components/ui/button";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useCobotSocket } from "@/hooks/useCobotSocket";
+import { useIsWide } from "@/hooks/use-media";
 import { tankState, useGlue } from "@/hooks/useGlue";
-import Control from "./Control";
+import { InTopBar } from "@/components/shell/TopBar";
+import { useRoomSignal, Wall } from "@/components/shell/Room";
+import { cn } from "@/lib/utils";
+import ControlBar from "./ControlBar";
+import StopAlarm from "./StopAlarm";
 import GluePage from "./GluePage";
-import KpiMonitoring from "./KpiMonitoring";
+import Production from "./Production";
+import { nextStep } from "./next-step";
+import RunView from "./RunView";
+import StateLine from "./StateLine";
 import Trajectories from "./Trajectories";
-import type { Cobot, KpiSummary, Trajectory } from "./types";
+import type { Cobot, Kpi, Trajectory } from "./types";
+import { useRun } from "./useRun";
+import { readTrajectory } from "@/lib/trajectory/read";
 
-const TABS = ["control", "kpi", "trajectories", "glue"] as const;
+const TABS = ["control", "trajectories", "glue", "kpi"] as const;
 type Tab = (typeof TABS)[number];
 
-export default function CobotDetails() {
-  const cobotReference = useParams<{ reference: string }>().reference; // still URL-encoded: goes into addresses as it is
-  const displayRef = decodeURIComponent(cobotReference);
-  const url = `/cobots/${cobotReference}`;
+// They lie on the wall of the room, whatever its colour is
+const TAB = "h-10 rounded-[4px] px-3 text-base font-bold text-room-ink outline-none ring-offset-0 transition-none hover:bg-room-ink/10 focus-visible:ring-room-ink data-[state=active]:bg-room-ink data-[state=active]:text-room";
+
+export default function RobotPage() {
+  const reference = useParams<{ reference: string }>().reference; // still URL-encoded: goes into addresses as it is
+  const name = decodeURIComponent(reference);
+  const url = `/cobots/${reference}`;
 
   const [cobot, setCobot] = useState<Cobot | null>(null);
-  const [kpiSummary, setKpiSummary] = useState<KpiSummary | null>(null);
   const [trajectories, setTrajectories] = useState<Trajectory[]>([]);
   const [tab, setTab] = useState<Tab>("control");
-  const [selectedId, setSelectedId] = useState<number | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const wide = useIsWide();
+  const [error, setError] = useState<{ text: string; gone: boolean } | null>(null);
+  const [attempt, setAttempt] = useState(0);
 
-  const glue = useGlue(cobotReference);
+  const glue = useGlue(reference);
   const glueAlerts = glue.data?.tanks.filter((t) => ["low", "empty"].includes(tankState(t))).length ?? 0;
-  const reloadGlue = glue.reload;
 
-  const loadSummary = useCallback(async () => {
-    try {
-      setKpiSummary((await api.get<KpiSummary>(`${url}/kpis/summary`)).data);
-    } catch (err) {
-      console.error("Error fetching KPI summary:", err); // the page works without it
-    }
-  }, [url]);
+  // Kept here and not in a tab: a job keeps its connection, and its Stop button, on every tab
+  const robot = useCobotSocket(name, cobot?.ipAddress ?? null, glue.reload);
+  const replace = (t: Trajectory) => setTrajectories((all) => all.map((x) => (x.id === t.id ? readTrajectory(t) : x)));
+  const run = useRun({ robot, cobot, trajectories, tanks: glue.data?.tanks, onChanged: replace });
+  const { select } = run;
 
-  // Kept here and not in the Control tab: a job keeps its connection, and its Stop button, on every tab
-  const robot = useCobotSocket(displayRef, () => {
-    loadSummary();
-    reloadGlue();
-  });
-
-  // Deep links such as /cobots/UR-10?tab=kpi
+  // Links such as /cobots/UR-10?tab=kpi, and ?load=12 after a trajectory was saved
   useEffect(() => {
-    const wanted = new URLSearchParams(window.location.search).get("tab");
-    if (TABS.includes(wanted as Tab)) setTab(wanted as Tab);
-  }, []);
+    const params = new URLSearchParams(window.location.search);
+    if (TABS.includes(params.get("tab") as Tab)) setTab(params.get("tab") as Tab);
+    if (Number(params.get("load"))) select(Number(params.get("load")));
+  }, [select]);
+  const open = (next: Tab) => {
+    setTab(next);
+    window.history.replaceState(null, "", next === "control" ? url : `${url}?tab=${next}`);
+  };
+
+  // The side menu hears of a change through the database, a moment after this page does
+  const { reload: reloadMenu } = useRobots();
+  useEffect(() => {
+    const id = setTimeout(reloadMenu, 700);
+    return () => clearTimeout(id);
+  }, [robot.status, robot.external, robot.condition?.safetyMode, robot.condition?.robotMode, reloadMenu]);
+
+  // The result of the last job is in the database, also when it ended while nobody was connected
+  const [lastSaved, setLastSaved] = useState<Kpi | null>(null);
+  const idle = run.connected && !robot.job;
+  useEffect(() => {
+    if (!idle) return;
+    let cancelled = false;
+    api
+      .get<Kpi[]>(`${url}/kpis`, { params: { limit: 1 } })
+      .then(({ data }) => !cancelled && setLastSaved(data[0] ?? null))
+      .catch(() => undefined); // the page works without it
+    return () => {
+      cancelled = true;
+    };
+  }, [idle, url]);
+
+  // The first picture of the arm comes a moment after the connection: until then, nothing is wrong
+  const [waited, setWaited] = useState(false);
+  useEffect(() => {
+    setWaited(false);
+    if (!run.connected) return;
+    const id = setTimeout(() => setWaited(true), 2500);
+    return () => clearTimeout(id);
+  }, [run.connected]);
+  const step = nextStep(cobot?.ipAddress ?? "", robot, run, waited);
+  const { title, signal } = step;
+  useRoomSignal(signal);
+  useEffect(() => {
+    document.title = `${title}: ${name}`;
+    return () => {
+      document.title = "Cobot Control";
+    };
+  }, [title, name]);
 
   useEffect(() => {
     let cancelled = false;
@@ -65,149 +113,102 @@ export default function CobotDetails() {
         const [c, t] = await Promise.all([api.get<Cobot>(url), api.get<Trajectory[]>(`${url}/trajectories`)]);
         if (cancelled) return;
         setCobot(c.data);
-        setTrajectories(t.data);
+        setTrajectories(t.data.map(readTrajectory));
         setError(null);
       } catch (err) {
         if (cancelled) return;
-        console.error("Error fetching cobot details:", err);
-        setError(errorStatus(err) === 404 ? "This cobot no longer exists." : errorMessage(err, "Could not load this cobot."));
+        console.warn("Error fetching the robot:", err);
+        const gone = errorStatus(err) === 404;
+        setError({ gone, text: gone ? "Somebody deleted this robot, or its name was typed wrong." : errorMessage(err, "Could not load this robot.") });
       }
     })();
-    loadSummary();
     return () => {
       cancelled = true;
     };
-  }, [url, loadSummary]);
-
-  if (!cobot && error) {
-    return (
-      <div className="mx-auto max-w-3xl space-y-4">
-        <ErrorAlert message={error} />
-        <Button asChild variant="outline">
-          <Link href="/cobots">
-            <ArrowLeft /> Back to cobots
-          </Link>
-        </Button>
-      </div>
-    );
-  }
+  }, [url, attempt]);
 
   if (!cobot) {
+    if (!error) return <WallMessage word="Loading" robot={name} busy />;
     return (
-      <div className="mx-auto max-w-7xl space-y-6" aria-busy="true" aria-label="Loading cobot">
-        <div className="flex items-center gap-4">
-          <Skeleton className="size-16 rounded-xl" />
-          <div className="space-y-2">
-            <Skeleton className="h-6 w-48" />
-            <Skeleton className="h-4 w-32" />
-          </div>
-        </div>
-        <Skeleton className="h-9 w-80" />
-        <div className="grid gap-4 md:grid-cols-3">
-          <Skeleton className="h-64 md:col-span-2" />
-          <Skeleton className="h-64" />
-        </div>
-      </div>
+      <WallMessage
+        word={error.gone ? "No such robot" : "No answer"}
+        robot={name}
+        actions={
+          <>
+            <Button size="lg" onClick={() => setAttempt((n) => n + 1)}>Try again</Button>
+            <Button asChild size="lg" variant="outline">
+              <Link href="/cobots">
+                <ArrowLeft /> All robots
+              </Link>
+            </Button>
+          </>
+        }
+      >
+        {error.text}
+      </WallMessage>
     );
   }
 
-  const active = robot.status !== "stopped";
+  const tabs = (
+    <TabsList aria-label="This robot" className="h-auto justify-start gap-1 bg-transparent p-0">
+      <TabsTrigger value="control" className={TAB}>Run</TabsTrigger>
+      <TabsTrigger value="trajectories" className={TAB}>Trajectories</TabsTrigger>
+      <TabsTrigger value="glue" className={TAB}>
+        Glue
+        {glueAlerts > 0 && <span className="rounded-[3px] bg-warning px-1.5 text-xs font-bold text-warning-foreground ring-1 ring-black/20">{glueAlerts} low</span>}
+      </TabsTrigger>
+      <TabsTrigger value="kpi" className={TAB}>Production</TabsTrigger>
+    </TabsList>
+  );
+  const running = tab === "control";
 
   return (
-    <div className="mx-auto max-w-7xl">
-      <div className="mb-6 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-        <div className="flex items-center gap-4">
-          <div className="flex size-16 shrink-0 items-center justify-center rounded-xl border bg-background shadow-sm">
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src={cobotImg.src} alt="" className="size-12 object-contain" />
-          </div>
-          <div className="min-w-0 space-y-1">
-            <div className="flex flex-wrap items-center gap-2">
-              <h1 className="truncate text-2xl font-semibold tracking-tight">{displayRef}</h1>
-              {describe(robot.condition).tone === "danger" ? <RobotBadge connected condition={robot.condition} /> : <StatusBadge online={!!robot.condition} status={robot.status} />}
-            </div>
-            <p className="flex items-center gap-1.5 font-mono text-sm text-muted-foreground">
-              <Network className="size-3.5" />
-              {cobot.ipAddress}
-            </p>
-          </div>
-        </div>
-        <div className="flex items-center gap-2">
-          {active && tab !== "control" && (
-            <Button variant="destructive" size="sm" onClick={() => robot.send("stop")}>
-              <Square /> Stop the robot
-            </Button>
-          )}
-          <Button asChild variant="outline" size="sm">
-            <Link href="/cobots">
-              <ArrowLeft /> All cobots
-            </Link>
-          </Button>
-        </div>
+    <Tabs value={tab} onValueChange={(v) => open(v as Tab)} data-room={signal} className={`${PAGE} flex flex-col`}>
+      <h1 className="sr-only">{name}</h1>
+      <Wall signal={signal} from={wide ? [46, 74] : [50, 60]} className="fixed -z-10" />
+      <StopAlarm robot={robot} onStop={run.stop} />
+      {wide ? <InTopBar>{tabs}</InTopBar> : <div className="overflow-x-auto px-3 pb-2 [scrollbar-width:none]">{tabs}</div>}
+      {robot.error && <ErrorAlert message={robot.error} onDismiss={() => robot.setError(null)} className="relative z-20 mx-4 mb-2 w-auto bg-card text-base sm:mx-6" />}
+      {robot.expired && (
+        <p role="alert" className="relative z-20 bg-warning px-6 py-3 font-semibold text-warning-foreground">Your session has ended. Stop still works here. Sign in again to start jobs.</p>
+      )}
+      {!running && <StateLine step={step} robot={robot} run={run} />}
+
+      <div className={cn("flex-1 text-foreground lg:min-h-0", !running && "bg-background lg:overflow-y-auto")}>
+        <TabsContent value="control" className="mt-0 lg:h-full">
+          <RunView cobot={cobot} robot={robot} run={run} step={step} lastSaved={lastSaved} onOpenGlue={() => open("glue")} />
+        </TabsContent>
+        <TabsContent value="trajectories" className="mt-0 lg:h-full">
+          <Boundary>
+            <Trajectories
+              cobot={cobot}
+              trajectories={trajectories}
+              loadedId={run.selected?.id ?? null}
+              canLoad={robot.status === "stopped"}
+              onLoad={(id) => {
+                select(id);
+                open("control");
+              }}
+              onDeleted={(id) => setTrajectories((all) => all.filter((t) => t.id !== id))}
+            />
+          </Boundary>
+        </TabsContent>
+        <TabsContent value="glue" className="mt-0 lg:h-full">
+          <Boundary>
+            <GluePage glue={glue} trajectories={trajectories} cobotReference={reference} />
+          </Boundary>
+        </TabsContent>
+        <TabsContent value="kpi" className="mt-0 p-4 sm:p-6">
+          <Boundary>
+            <Production cobotReference={reference} glue={glue} />
+          </Boundary>
+        </TabsContent>
       </div>
 
-      {robot.error && tab !== "control" && <ErrorAlert message={robot.error} onDismiss={() => robot.setError(null)} className="mb-4" />}
-
-      <Tabs value={tab} onValueChange={(v) => setTab(v as Tab)}>
-        <TabsList className="h-10 max-w-full justify-start overflow-x-auto [scrollbar-width:none]">
-          <TabsTrigger value="control" className="px-4">
-            <Sliders /> Control
-          </TabsTrigger>
-          <TabsTrigger value="kpi" className="px-4">
-            <Gauge /> KPI monitoring
-          </TabsTrigger>
-          <TabsTrigger value="trajectories" className="px-4">
-            <Route /> Trajectories
-            <span className="ml-1 rounded-full bg-muted-foreground/15 px-1.5 text-[11px] tabular-nums">{trajectories.length}</span>
-          </TabsTrigger>
-          <TabsTrigger value="glue" className="px-4">
-            <Droplets /> Glue
-            {glueAlerts > 0 && (
-              <span className="ml-1 rounded-full bg-warning px-1.5 text-[11px] text-warning-foreground tabular-nums" title={`${glueAlerts} to refill`}>
-                {glueAlerts}
-              </span>
-            )}
-          </TabsTrigger>
-        </TabsList>
-
-        <TabsContent value="control" className="mt-6">
-          <Control
-            cobotReference={cobotReference}
-            cobot={cobot}
-            robot={robot}
-            trajectories={trajectories}
-            selectedId={selectedId}
-            onSelect={setSelectedId}
-            kpiSummary={kpiSummary}
-            tanks={glue.data?.tanks}
-            onOpenGlue={() => setTab("glue")}
-          />
-        </TabsContent>
-
-        <TabsContent value="kpi" className="mt-6">
-          <KpiMonitoring cobotReference={cobotReference} glue={glue} onOpenGlue={() => setTab("glue")} />
-        </TabsContent>
-
-        <TabsContent value="trajectories" className="mt-6">
-          <Trajectories
-            cobotReference={cobotReference}
-            trajectories={trajectories}
-            canRun={!active}
-            onRun={(id) => {
-              setSelectedId(id);
-              setTab("control");
-            }}
-            onDeleted={(id) => {
-              setTrajectories((all) => all.filter((t) => t.id !== id));
-              setSelectedId((s) => (s === id ? null : s));
-            }}
-          />
-        </TabsContent>
-
-        <TabsContent value="glue" className="mt-6">
-          <GluePage glue={glue} trajectories={trajectories} cobotReference={cobotReference} />
-        </TabsContent>
-      </Tabs>
-    </div>
+      <ControlBar reference={name} robot={robot} run={run} trajectories={trajectories} slim={!running} />
+    </Tabs>
   );
 }
+
+/** Below the top bar and the strips of other robots that move. */
+const PAGE = "relative min-h-[calc(100dvh-4rem-var(--moving,0px))] lg:h-[calc(100dvh-4rem-var(--moving,0px))] lg:min-h-0";

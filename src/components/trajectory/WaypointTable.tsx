@@ -1,6 +1,7 @@
 "use client";
 import React from "react";
-import { ArrowDown, ArrowUp, Copy, Trash2 } from "lucide-react";
+import { ArrowDown, ArrowUp, Copy, MoreHorizontal, Trash2 } from "lucide-react";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import NumberField from "./NumberField";
 import type { Waypoint } from "@/lib/trajectory/patterns";
 
@@ -31,36 +32,32 @@ export default function WaypointTable({ points, editable, onChange, errorIndexes
   const remove = (i: number) => update(points.filter((_, k) => k !== i));
 
   if (points.length === 0) {
-    return <p className="text-sm text-muted-foreground italic py-6 text-center">No waypoints yet</p>;
+    return <p className="py-6 text-center text-sm text-muted-foreground">No waypoints yet</p>;
   }
 
   return (
-    <div className="max-h-80 overflow-auto rounded-lg border border-border">
+    <div className="max-h-80 overflow-auto rounded-md border">
       <table className="w-full text-sm">
-        <thead className="sticky top-0 bg-muted/50 text-xs text-muted-foreground z-10">
+        <thead className="sticky top-0 bg-muted text-xs text-muted-foreground z-10">
           <tr>
             <th className="px-2 py-2 text-left w-10">#</th>
             {AXES.map((a) => (
               <th key={a} className="px-2 py-2 text-left">
-                {a.toUpperCase()} <span className="font-normal text-muted-foreground/80">mm</span>
+                {a.toUpperCase()} <span className="font-normal">mm</span>
               </th>
             ))}
-            {editable && <th className="px-2 py-2 text-right">Actions</th>}
+            {editable && <th className="w-10"><span className="sr-only">Actions</span></th>}
           </tr>
         </thead>
         <tbody>
           {points.map((p, i) => {
             const bad = errorIndexes?.has(i);
             return (
-              <tr key={i} className={`border-t border-border ${bad ? "bg-red-50" : i % 2 ? "bg-muted/30" : ""}`}>
+              <tr key={i} className={`border-t border-border ${bad ? "bg-destructive/10" : ""}`}>
                 <td className="px-2 py-1">
                   <span
                     className={`inline-flex h-6 w-6 items-center justify-center rounded-full text-xs font-semibold ${
-                      i === 0
-                        ? "bg-red-100 text-red-700"
-                        : i === points.length - 1
-                        ? "bg-green-100 text-green-700"
-                        : "bg-muted text-muted-foreground"
+                      i === 0 || i === points.length - 1 ? "bg-foreground text-background" : "bg-muted text-muted-foreground"
                     }`}
                     title={i === 0 ? "Start" : i === points.length - 1 ? "End" : undefined}
                   >
@@ -68,7 +65,7 @@ export default function WaypointTable({ points, editable, onChange, errorIndexes
                   </span>
                 </td>
                 {AXES.map((a) => (
-                  <td key={a} className="px-2 py-1 tabular-nums">
+                  <td key={a} className={editable ? "px-1 py-1" : "px-2 py-1 tabular-nums"}>
                     {editable ? (
                       <NumberField
                         compact
@@ -84,21 +81,27 @@ export default function WaypointTable({ points, editable, onChange, errorIndexes
                   </td>
                 ))}
                 {editable && (
-                  <td className="px-2 py-1">
-                    <div className="flex justify-end gap-0.5 text-muted-foreground">
-                      <IconButton label="Move up" onClick={() => move(i, -1)} disabled={i === 0}>
-                        <ArrowUp size={15} />
-                      </IconButton>
-                      <IconButton label="Move down" onClick={() => move(i, 1)} disabled={i === points.length - 1}>
-                        <ArrowDown size={15} />
-                      </IconButton>
-                      <IconButton label="Duplicate" onClick={() => duplicate(i)}>
-                        <Copy size={15} />
-                      </IconButton>
-                      <IconButton label="Delete" onClick={() => remove(i)} danger>
-                        <Trash2 size={15} />
-                      </IconButton>
-                    </div>
+                  <td className="py-1 pr-1">
+                    <DropdownMenu>
+                      <DropdownMenuTrigger aria-label={`More for point ${i + 1}`} className="flex size-8 items-center justify-center rounded-md text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring">
+                        <MoreHorizontal className="size-4" />
+                      </DropdownMenuTrigger>
+                      <DropdownMenuContent align="end">
+                        <DropdownMenuItem onSelect={() => move(i, -1)} disabled={i === 0}>
+                          <ArrowUp /> Move up
+                        </DropdownMenuItem>
+                        <DropdownMenuItem onSelect={() => move(i, 1)} disabled={i === points.length - 1}>
+                          <ArrowDown /> Move down
+                        </DropdownMenuItem>
+                        <DropdownMenuItem onSelect={() => duplicate(i)}>
+                          <Copy /> Duplicate
+                        </DropdownMenuItem>
+                        <DropdownMenuSeparator />
+                        <DropdownMenuItem variant="destructive" onSelect={() => remove(i)}>
+                          <Trash2 /> Delete
+                        </DropdownMenuItem>
+                      </DropdownMenuContent>
+                    </DropdownMenu>
                   </td>
                 )}
               </tr>
@@ -107,34 +110,5 @@ export default function WaypointTable({ points, editable, onChange, errorIndexes
         </tbody>
       </table>
     </div>
-  );
-}
-
-function IconButton({
-  label,
-  onClick,
-  disabled,
-  danger,
-  children,
-}: {
-  label: string;
-  onClick: () => void;
-  disabled?: boolean;
-  danger?: boolean;
-  children: React.ReactNode;
-}) {
-  return (
-    <button
-      type="button"
-      aria-label={label}
-      title={label}
-      onClick={onClick}
-      disabled={disabled}
-      className={`rounded p-1.5 transition-colors disabled:opacity-30 disabled:cursor-not-allowed ${
-        danger ? "hover:bg-red-50 hover:text-red-600" : "hover:bg-accent hover:text-foreground"
-      }`}
-    >
-      {children}
-    </button>
   );
 }

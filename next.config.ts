@@ -9,10 +9,8 @@ const nextConfig: NextConfig = {
     root: projectRoot,
   },
   outputFileTracingRoot: projectRoot,
-  // Keep the dev-only Next.js badge off the sidebar footer.
-  devIndicators: {
-    position: "bottom-right",
-  },
+  // Every corner of the window has a control in it: the badge would lie on top of Stop
+  devIndicators: false,
   async redirects() {
     return [
       {
@@ -20,6 +18,8 @@ const nextConfig: NextConfig = {
         destination: "/cobots", // or the sign-in page, see SessionGuard
         permanent: false,
       },
+      // Was a page of its own; the robots page shows the same now
+      { source: "/KpiMonitoring", destination: "/cobots", permanent: false },
     ];
   },
 };

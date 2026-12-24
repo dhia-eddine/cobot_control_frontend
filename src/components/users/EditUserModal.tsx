@@ -97,7 +97,7 @@ export const EditUserModal: React.FC<EditUserModalProps> = ({
       onClose();
     } catch (err) {
       setError(errorMessage(err, "Failed to update user. Please try again."));
-      console.error("Error updating user:", err);
+      console.warn("Error updating user:", err);
     } finally {
       setSubmitting(false);
     }

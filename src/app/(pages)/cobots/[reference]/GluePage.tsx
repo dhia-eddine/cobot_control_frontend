@@ -1,10 +1,11 @@
 "use client";
-import { useMemo, useState } from "react";
-import { Droplets, Eye, History, Loader2, PaintBucket, Pencil, Plus, Trash2, TriangleAlert } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { Droplets, Eye, History, Loader2, MoreHorizontal, Pencil, Plus, Trash2, TriangleAlert } from "lucide-react";
 import GlueDialog, { saveError } from "@/components/glue/GlueDialog";
 import GlueHistory from "@/components/glue/GlueHistory";
 import GlueView from "@/components/glue/GlueView";
-import TankView, { TankBadge } from "@/components/glue/TankView";
+import { Liquid } from "@/components/glue/Liquid";
+import { TankBadge } from "@/components/glue/TankView";
 import { EmptyState, ErrorAlert } from "@/components/feedback/states";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import {
@@ -18,9 +19,10 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { Button, buttonVariants } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Skeleton } from "@/components/ui/skeleton";
-import { tankState, type Glue } from "@/hooks/useGlue";
+import { tankState, type Glue, type GlueTank } from "@/hooks/useGlue";
+import { inkOn } from "@/lib/paint/colors";
 import { formatVolume } from "@/lib/paint/deposit";
 import { glueNeeded } from "@/lib/paint/plan";
 import type { Trajectory } from "./types";
@@ -50,7 +52,7 @@ export default function GluePage({ glue, trajectories, cobotReference }: { glue:
     return (
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3" aria-busy="true" aria-label="Loading glues">
         {[0, 1, 2].map((i) => (
-          <Skeleton key={i} className="h-64 rounded-xl" />
+          <Skeleton key={i} className="h-96 rounded-[4px]" />
         ))}
       </div>
     );
@@ -77,114 +79,69 @@ export default function GluePage({ glue, trajectories, cobotReference }: { glue:
   };
 
   return (
-    <div className="space-y-6">
-      <div className="flex items-center justify-between gap-4">
-        <div>
-          <h2 className="font-semibold tracking-tight">Glues</h2>
-          <p className="text-sm text-muted-foreground">Levels go down when each paint job ends.</p>
+    <div className="lg:flex lg:min-h-full lg:flex-col">
+      {(failed || alerts.length > 0) && (
+        <div className="space-y-3 px-4 pt-4 sm:px-6">
+          {failed && <ErrorAlert message="The glue levels could not be refreshed. These may be out of date." />}
+          {alerts.length > 0 && (
+            <Alert className="border-warning bg-warning text-warning-foreground [&>svg]:text-warning-foreground">
+              <TriangleAlert />
+              <AlertTitle className="font-bold">Time to refill</AlertTitle>
+              <AlertDescription>{alerts.map((t) => `${t.name} has ${formatVolume(t.remaining)} left`).join(", ")}</AlertDescription>
+            </Alert>
+          )}
         </div>
-        <Button onClick={() => setOpen({ what: "create" })}>
-          <Plus /> New glue
-        </Button>
-      </div>
-
-      {failed && <ErrorAlert message="The glue levels could not be refreshed. These may be out of date." />}
-      {alerts.length > 0 && (
-        <Alert className="border-warning/50 bg-warning/10 [&>svg]:text-warning-foreground">
-          <TriangleAlert />
-          <AlertTitle>Time to refill</AlertTitle>
-          <AlertDescription>{alerts.map((t) => `${t.name} has ${formatVolume(t.remaining)} left`).join(" · ")}</AlertDescription>
-        </Alert>
-      )}
-      {data.unrecorded > 0 && (
-        <Alert>
-          <Droplets />
-          <AlertTitle>{formatVolume(data.unrecorded)} of glue is not taken off any tank</AlertTitle>
-          <AlertDescription>
-            Some jobs did not report their glue colour. Restart the robot bridge (rtde_test.py), then edit the glue you used and
-            correct its level.
-          </AlertDescription>
-        </Alert>
       )}
 
       {data.tanks.length === 0 ? (
-        <EmptyState
-          icon={<Droplets />}
-          title="No glues yet"
-          description="Create a glue to choose its colour and keep track of how much is left."
-          action={
-            <Button onClick={() => setOpen({ what: "create" })}>
-              <Plus /> New glue
-            </Button>
-          }
-        />
-      ) : (
-        <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
-          {data.tanks.map((t) => {
-            const job = jobs.get(t.color)?.[0];
-            return (
-              <Card key={t.color} className="flex gap-5 p-5 transition-shadow hover:shadow-md">
-                <TankView color={t.color} level={t.remaining / t.capacity} className="h-56 w-24 shrink-0" />
-                <div className="flex min-w-0 flex-1 flex-col">
-                  <div className="flex flex-wrap items-start justify-between gap-x-2 gap-y-1">
-                    <h3 className="min-w-0 break-words font-semibold">{t.name}</h3>
-                    <TankBadge state={tankState(t)} />
-                  </div>
-                  <div className="mt-2 text-3xl font-semibold tracking-tight">{formatVolume(t.remaining)}</div>
-                  <p className="text-sm text-muted-foreground">
-                    left of {formatVolume(t.capacity)} · {Math.round((t.remaining / t.capacity) * 100)}%
-                  </p>
-                  {job && job.litres > 0 && (
-                    <p className="mt-2 line-clamp-2 text-xs text-muted-foreground" title={job.trajectory.name}>
-                      Enough for {Math.floor(t.remaining / job.litres)} × {job.trajectory.name}
-                    </p>
-                  )}
-                  <div className="mt-auto space-y-2 pt-3">
-                    <Button size="sm" className="w-full" onClick={() => setOpen({ what: "refill", color: t.color })} aria-label={`Refill ${t.name}`}>
-                      <PaintBucket /> Refill
-                    </Button>
-                    <div className="flex gap-2">
-                      <Button size="sm" variant="outline" className="flex-1" onClick={() => setOpen({ what: "view", color: t.color })} aria-label={`View ${t.name}`}>
-                        <Eye /> View
-                      </Button>
-                      <Button size="icon-sm" variant="outline" onClick={() => setOpen({ what: "edit", color: t.color })} aria-label={`Edit ${t.name}`} title="Edit">
-                        <Pencil />
-                      </Button>
-                      <Button
-                        size="icon-sm"
-                        variant="outline"
-                        className="text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
-                        onClick={() => {
-                          setDeleteError(null);
-                          setOpen({ what: "delete", color: t.color });
-                        }}
-                        aria-label={`Delete ${t.name}`}
-                        title="Delete"
-                      >
-                        <Trash2 />
-                      </Button>
-                    </div>
-                  </div>
-                </div>
-              </Card>
-            );
-          })}
+        <div className="p-6">
+          <EmptyState
+            icon={<Droplets />}
+            title="No glues yet"
+            description="Create a glue to choose its colour and keep track of how much is left."
+            action={
+              <Button onClick={() => setOpen({ what: "create" })}>
+                <Plus /> New glue
+              </Button>
+            }
+          />
         </div>
+      ) : (
+        // One tank beside the other, as high as the page: the levels are the page
+        <ul className="grid grid-cols-2 gap-1 p-4 sm:grid-cols-3 sm:p-6 lg:flex lg:min-h-[34rem] lg:flex-1">
+          {data.tanks.map((t) => (
+            <Tank
+              key={t.color}
+              tank={t}
+              job={jobs.get(t.color)?.[0]}
+              onOpen={(what) => {
+                setDeleteError(null);
+                setOpen({ what, color: t.color });
+              }}
+            />
+          ))}
+          <li className="lg:w-28">
+            <button type="button" onClick={() => setOpen({ what: "create" })} className="flex h-full min-h-40 w-full flex-col items-center justify-center gap-2 rounded-[4px] border-2 border-dashed border-input px-2 text-center font-bold outline-none hover:border-foreground hover:bg-card focus-visible:ring-2 focus-visible:ring-ring">
+              <Plus className="size-7" /> New glue
+            </button>
+          </li>
+        </ul>
       )}
 
-      <Card>
-        <CardHeader>
-          <CardTitle>Refill history</CardTitle>
-          <CardDescription>The last 50 refills and level corrections, deleted glues included.</CardDescription>
-        </CardHeader>
-        <CardContent>
-          {data.history.length === 0 ? (
-            <EmptyState icon={<History />} title="No refills yet" description="Press Refill on a glue to record what you put in its tank." />
-          ) : (
-            <GlueHistory events={data.history} names={data.names} />
-          )}
-        </CardContent>
-      </Card>
+      <section className="px-4 pb-8 sm:px-6">
+        <div className="mb-4 flex flex-wrap items-baseline gap-x-6 gap-y-1">
+          <h2 className="type-wide text-2xl font-extrabold">Refills</h2>
+          <p className="text-muted-foreground">
+            The last 50 refills and level corrections. Levels go down when a paint job ends.
+            {data.unrecorded > 0 && ` ${formatVolume(data.unrecorded)} from older jobs is not taken off any tank, because they did not record their glue.`}
+          </p>
+        </div>
+        {data.history.length === 0 ? (
+          <EmptyState icon={<History />} title="No refills yet" description="Press Refill on a glue to record what you put in its tank." />
+        ) : (
+          <GlueHistory events={data.history} names={data.names} />
+        )}
+      </section>
 
       {open?.what === "create" && <GlueDialog mode="create" glue={glue} onClose={close} />}
       {tank && (open?.what === "edit" || open?.what === "refill") && (
@@ -226,5 +183,79 @@ export default function GluePage({ glue, trajectories, cobotReference }: { glue:
         </AlertDialogContent>
       </AlertDialog>
     </div>
+  );
+}
+
+/** One tank. What is written on it changes its colour where the glue is behind it. */
+function Tank({ tank, job, onOpen }: { tank: GlueTank; job?: { trajectory: Trajectory; litres: number }; onOpen: (what: "view" | "edit" | "refill" | "delete") => void }) {
+  const state = tankState(tank);
+  const level = tank.capacity ? tank.remaining / tank.capacity : 0;
+  const runs = job && job.litres > 0 ? Math.floor(tank.remaining / job.litres) : null;
+  const [box, setBox] = useState({ h: 0 });
+  const ref = useRef<HTMLLIElement>(null);
+  useEffect(() => {
+    const o = new ResizeObserver(([e]) => setBox({ h: e.contentRect.height }));
+    o.observe(ref.current!);
+    return () => o.disconnect();
+  }, []);
+
+  const label = (
+    <span className="block p-4">
+      <span className="block break-words text-lg font-bold leading-snug">{tank.name}</span>
+      <span className="type-wide mt-1 block text-[clamp(1.6rem,2.7vw,3rem)] font-extrabold leading-none tabular-nums">{formatVolume(tank.remaining)}</span>
+      <span className="mt-1.5 block text-sm font-medium">of {formatVolume(tank.capacity)}</span>
+      {runs !== null && (
+        <span className="mt-4 block text-sm font-medium leading-snug">
+          Enough for <b className="tabular-nums">{runs}</b> × {job!.trajectory.name}
+        </span>
+      )}
+    </span>
+  );
+
+  return (
+    <li ref={ref} className="group relative flex min-h-80 min-w-0 flex-col justify-between overflow-hidden rounded-[4px] bg-secondary lg:flex-1">
+      {[25, 50, 75].map((n) => (
+        <span key={n} aria-hidden className="absolute right-0 h-px w-4 bg-foreground/40" style={{ bottom: `${n}%` }} />
+      ))}
+      <div className="relative">{label}</div>
+      <Liquid color={tank.color} level={level}>
+        <div aria-hidden className="absolute inset-x-0 bottom-0" style={{ height: box.h, color: inkOn(tank.color) }}>
+          {label}
+          {[25, 50, 75].map((n) => (
+            <span key={n} className="absolute right-0 h-px w-4 bg-current opacity-60" style={{ bottom: `${n}%` }} />
+          ))}
+        </div>
+      </Liquid>
+      <button type="button" onClick={() => onOpen("view")} aria-label={`Details of ${tank.name}`} className="absolute inset-0 rounded-[4px] outline-none focus-visible:ring-4 focus-visible:ring-inset focus-visible:ring-ring" />
+      <div className="relative flex items-center gap-2 p-3">
+        <Button className="min-w-0 flex-1 bg-stage px-2 text-white ring-1 ring-white/35 hover:bg-stage/85" onClick={() => onOpen("refill")} aria-label={`Refill ${tank.name}`}>
+          Refill
+        </Button>
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <Button size="icon" className="bg-stage text-white ring-1 ring-white/35 hover:bg-stage/85" aria-label={`More for ${tank.name}`}>
+              <MoreHorizontal />
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end">
+            <DropdownMenuItem onSelect={() => onOpen("view")}>
+              <Eye /> Details
+            </DropdownMenuItem>
+            <DropdownMenuItem onSelect={() => onOpen("edit")}>
+              <Pencil /> Edit
+            </DropdownMenuItem>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem variant="destructive" onSelect={() => onOpen("delete")}>
+              <Trash2 /> Delete
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
+      </div>
+      {state !== "ok" && (
+        <div className="absolute right-3 top-3">
+          <TankBadge state={state} />
+        </div>
+      )}
+    </li>
   );
 }

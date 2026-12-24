@@ -1,9 +1,6 @@
 "use client";
-import { useId } from "react";
-import { Area, AreaChart, Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
+import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { ACTIVITY, ACTIVITY_SOFT } from "@/lib/kpi";
-import { isPale } from "@/lib/paint/colors";
 import { cn } from "@/lib/utils";
 
 export interface Series<T> {
@@ -24,7 +21,7 @@ interface ChartProps<T> {
 const AXIS = {
   tickLine: false,
   axisLine: false,
-  tick: { fontSize: 11, fill: "hsl(var(--muted-foreground))" },
+  tick: { fontSize: 12, fill: "hsl(var(--muted-foreground))" },
   tickMargin: 8,
 } as const;
 const GRID = "hsl(var(--border))";
@@ -32,12 +29,12 @@ const MARGIN = { top: 8, right: 8, bottom: 0, left: 0 };
 const tick = (v: number) => Number(v.toFixed(2)).toLocaleString();
 
 function Swatch({ color }: { color: string }) {
-  return <span className="size-2.5 shrink-0 rounded-[3px] ring-1 ring-inset ring-black/15" style={{ background: color }} />;
+  return <span className="size-2.5 shrink-0 rounded-[3px] ring-1 ring-inset ring-foreground/25" style={{ background: color }} />;
 }
 
 export function Legend({ items }: { items: { name: string; color: string }[] }) {
   return (
-    <ul className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
+    <ul className="flex flex-wrap gap-x-4 gap-y-1 text-sm text-muted-foreground">
       {items.map((s) => (
         <li key={s.name} className="flex items-center gap-1.5">
           <Swatch color={s.color} /> {s.name}
@@ -54,7 +51,7 @@ function Tip<T extends { title: string }>({ active, payload, series, format, tot
   if (!active || !row) return null;
   const lines = series.map((s) => ({ ...s, v: s.value(row) })).filter((s) => s.v !== null && (series.length === 1 || s.v > 0));
   return (
-    <div className="min-w-40 rounded-lg border bg-popover/95 px-3 py-2 text-xs text-popover-foreground shadow-lg backdrop-blur">
+    <div className="min-w-40 rounded-md border bg-popover px-3 py-2 text-sm text-popover-foreground shadow-lg">
       <div className="mb-1.5 text-muted-foreground">{row.title}</div>
       {lines.length === 0 && <div>Nothing recorded</div>}
       {lines.map((s) => (
@@ -87,12 +84,11 @@ export function StackedBars<T extends { label: string; title: string }>({ data, 
         h -= 2;
       }
       const r = top ? Math.min(4, h, w / 2) : 0;
-      const pale = /^#[0-9a-f]{6}$/.test(series[i].color) && isPale(series[i].color); // needs an edge to be seen
       return (
         <path
           d={`M${x},${y + h}V${y + r}Q${x},${y} ${x + r},${y}H${x + w - r}Q${x + w},${y} ${x + w},${y + r}V${y + h}Z`}
           fill={series[i].color}
-          stroke={pale ? "#94a3b8" : undefined}
+          stroke="hsl(var(--foreground) / 0.25)" // white glue on a white page, black glue on a black one
         />
       );
     };
@@ -111,57 +107,6 @@ export function StackedBars<T extends { label: string; title: string }>({ data, 
   );
 }
 
-export function TrendArea<T extends { label: string; title: string }>({ data, series, format }: ChartProps<T>) {
-  const id = useId();
-  const [s] = series;
-  return (
-    <ResponsiveContainer width="100%" height="100%">
-      <AreaChart data={data} margin={MARGIN}>
-        <defs>
-          <linearGradient id={id} x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0" stopColor={s.color} stopOpacity={0.22} />
-            <stop offset="1" stopColor={s.color} stopOpacity={0} />
-          </linearGradient>
-        </defs>
-        <CartesianGrid vertical={false} stroke={GRID} />
-        <XAxis dataKey="label" minTickGap={16} {...AXIS} />
-        <YAxis width={44} tickFormatter={tick} {...AXIS} />
-        <Tooltip cursor={{ stroke: "hsl(var(--muted-foreground))", strokeWidth: 1 }} content={<Tip series={series} format={format} />} />
-        <Area
-          name={s.name}
-          type="monotone"
-          dataKey={(row: T) => s.value(row)}
-          stroke={s.color}
-          strokeWidth={2}
-          fill={`url(#${id})`}
-          connectNulls
-          dot={{ r: 4, fill: s.color, fillOpacity: 1, stroke: "hsl(var(--card))", strokeWidth: 2 }}
-          activeDot={{ r: 5, stroke: "hsl(var(--card))", strokeWidth: 2 }}
-          isAnimationActive={false}
-        />
-      </AreaChart>
-    </ResponsiveContainer>
-  );
-}
-
-/** Small columns under a headline number; the current period is highlighted. */
-export function Spark({ values }: { values: number[] }) {
-  const max = Math.max(...values);
-  const shown = values.slice(-30);
-  if (!(max > 0)) return <div className="h-9" />;
-  return (
-    <div aria-hidden className="flex h-9 items-end gap-[2px]">
-      {shown.map((v, i) => (
-        <span
-          key={i}
-          className="min-w-0 max-w-6 flex-1 rounded-t-[2px]"
-          style={{ height: `${Math.max(v > 0 ? 8 : 3, (v / max) * 100)}%`, background: i === shown.length - 1 ? ACTIVITY : v > 0 ? ACTIVITY_SOFT : "hsl(var(--border))" }}
-        />
-      ))}
-    </div>
-  );
-}
-
 export function ChartCard({ title, description, legend, empty, className, children }: {
   title: string;
   description: string;
@@ -172,15 +117,15 @@ export function ChartCard({ title, description, legend, empty, className, childr
   children: React.ReactNode;
 }) {
   return (
-    <Card className={cn("flex flex-col", className)}>
-      <CardHeader className="space-y-1 pb-3">
-        <CardTitle className="text-base">{title}</CardTitle>
-        <CardDescription>{description}</CardDescription>
+    <Card className={cn("flex flex-col border-0", className)}>
+      <CardHeader className="space-y-1 pb-4 sm:px-7 sm:pt-7">
+        <CardTitle className="type-wide text-2xl font-extrabold">{title}</CardTitle>
+        <CardDescription className="text-base">{description}</CardDescription>
         {legend && !empty && <div className="pt-1.5"><Legend items={legend} /></div>}
       </CardHeader>
-      <CardContent className="relative min-h-64 flex-1">
-        <div className="absolute inset-x-6 bottom-6 top-0">
-        {empty ? <div className="flex h-full items-center justify-center rounded-lg bg-muted/40 px-6 text-center text-sm text-muted-foreground">{empty}</div> : children}
+      <CardContent className="relative min-h-72 flex-1">
+        <div className="absolute inset-x-5 bottom-5 top-0 sm:inset-x-7 sm:bottom-7">
+        {empty ? <div className="flex h-full items-center justify-center rounded-md bg-muted px-6 text-center text-sm text-muted-foreground">{empty}</div> : children}
         </div>
       </CardContent>
     </Card>

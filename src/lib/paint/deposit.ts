@@ -69,6 +69,9 @@ function faceShape(kind: PartKind, face: Face, out: Vec2): FaceShape {
 /** Wet glue film on every face of the part (and on the fixture around it). */
 export class PaintField {
   static readonly N = N;
+  readonly part: PartConfig;
+  readonly gun: GunConfig;
+  readonly faces: Face[];
   readonly extent: number; // m - side of the square grids
   readonly sideFrom: number; // m - height where the grids of the sides start
   /**
@@ -88,7 +91,10 @@ export class PaintField {
   private time = 0;
 
   /** @param faces the faces this job is meant to paint; coverage is measured on these */
-  constructor(readonly part: PartConfig, readonly gun: GunConfig, readonly faces: Face[] = [MAIN]) {
+  constructor(part: PartConfig, gun: GunConfig, faces: Face[] = [MAIN]) {
+    this.part = part;
+    this.gun = gun;
+    this.faces = faces;
     this.size = part.size / 1000;
     this.extent = this.size * FIELD_SCALE;
     this.sideFrom = this.size * SIDE_FROM;

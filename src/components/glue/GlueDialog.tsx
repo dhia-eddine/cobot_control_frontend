@@ -139,7 +139,7 @@ export default function GlueDialog({ glue, onClose, ...props }: Mode & { glue: G
                     </label>
                   </div>
                   {similar && !sameColor && (
-                    <p className="mt-2 text-xs text-amber-700">This looks a lot like {similar.name}, so they will be hard to tell apart in the charts.</p>
+                    <p className="mt-2 text-xs text-warning-strong">This looks a lot like {similar.name}, so they will be hard to tell apart in the charts.</p>
                   )}
                 </fieldset>
               )}

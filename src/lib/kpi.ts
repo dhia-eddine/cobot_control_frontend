@@ -18,20 +18,32 @@ export const NO_COLOR_GREY = "#a1a1aa";
 export const ACTIVITY = "#334155";
 export const ACTIVITY_SOFT = "#b4c0d0";
 
-export const jobSeconds = (k: Kpi) => Math.max(0, (new Date(k.endDate).getTime() - new Date(k.startDate).getTime()) / 1000);
+/** At work: without the pauses. */
+export const jobSeconds = (k: Kpi) => Math.max(0, (new Date(k.endDate).getTime() - new Date(k.startDate).getTime()) / 1000 - (k.pausedTime ?? 0));
 export const isPaintJob = (k: Kpi) => k.quantityGlueUsed != null;
 /** Seconds with the gun on. For plain moves the bridge stores the whole duration there, so those do not count. */
 export const spraySeconds = (k: Kpi) => (isPaintJob(k) ? k.sprayingTime ?? 0 : 0);
 
 /** Jobs from before outcomes were recorded count as completed. */
-export const isCompleted = (k: Kpi) => (k.outcome ?? "completed") === "completed";
+export const outcomeOf = (k: Kpi) => k.outcome ?? "completed";
+export const isCompleted = (k: Kpi) => outcomeOf(k) === "completed";
+export const OUTCOMES = {
+  completed: { text: "Completed", signal: "ready", look: "text-success" },
+  stopped: { text: "Stopped", signal: "pause", look: "text-warning-strong" },
+  failed: { text: "Failed", signal: "stop", look: "text-destructive" },
+} as const;
+
+/** A part is a job that put glue on something and ran to its end. Other completed jobs are only movements. */
+export const isPart = (k: Kpi) => isCompleted(k) && (k.quantityGlueUsed ?? 0) > 0;
 
 export interface Totals {
-  /** All jobs, and those that ran to the end: only these made a part. */
+  /** All jobs, those that ran to their end, and those of them that painted a part. */
   jobs: number;
+  completed: number;
   parts: number;
-  /** Seconds of the completed jobs. */
+  /** Seconds and litres of the painted parts. */
   partsS: number;
+  partsGlue: number;
   paintJobs: number;
   /** Litres. */
   glue: number;
@@ -40,12 +52,14 @@ export interface Totals {
 }
 
 export function totals(jobs: Kpi[]): Totals {
-  const t: Totals = { jobs: jobs.length, parts: 0, partsS: 0, paintJobs: 0, glue: 0, robotS: 0, sprayS: 0 };
+  const t: Totals = { jobs: jobs.length, completed: 0, parts: 0, partsS: 0, partsGlue: 0, paintJobs: 0, glue: 0, robotS: 0, sprayS: 0 };
   for (const k of jobs) {
     if (isPaintJob(k)) t.paintJobs++;
-    if (isCompleted(k)) {
+    if (isCompleted(k)) t.completed++;
+    if (isPart(k)) {
       t.parts++;
       t.partsS += jobSeconds(k);
+      t.partsGlue += k.quantityGlueUsed ?? 0;
     }
     t.glue += k.quantityGlueUsed ?? 0;
     t.robotS += jobSeconds(k);
@@ -59,7 +73,9 @@ export interface Bucket {
   label: string;
   title: string;
   jobs: number;
+  /** Painted parts, and completed jobs that only moved. */
   parts: number;
+  movements: number;
   /** Minutes. */
   spraying: number;
   moving: number;
@@ -101,14 +117,22 @@ export function summarizeSpan(all: Kpi[], start: Date, end: Date, unit?: "hour" 
       title: format(t, long),
       jobs: s.jobs,
       parts: s.parts,
+      movements: s.completed - s.parts,
       spraying: s.sprayS / 60,
       moving: Math.max(0, s.robotS - s.sprayS) / 60,
       glue: s.glue * 1000,
-      gluePerPart: s.paintJobs ? (s.glue * 1000) / s.paintJobs : null,
+      gluePerPart: s.parts ? (s.partsGlue * 1000) / s.parts : null,
       colors,
     };
   });
-  return { jobs, buckets, now: totals(jobs) };
+  return { jobs, buckets, start, end, now: totals(jobs) };
+}
+
+/** Jobs older than this are not needed to show `range` and to compare it with the time before; null = all are. */
+export function neededSince(range: Range, now = new Date()): Date | null {
+  if (range === "all") return null;
+  if (range === "year") return addMonths(startOfMonth(now), -23);
+  return addDays(startOfDay(now), { day: -1, week: -13, month: -59 }[range]);
 }
 
 export function summarize(all: Kpi[], range: Range, now = new Date()) {

@@ -6,6 +6,7 @@ import api, { errorMessage } from "@/app/services/api";
 import { ErrorAlert } from "@/components/feedback/states";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { setToken } from "@/lib/session";
 import { passwordProblem } from "@/lib/validation";
 import {
   Dialog,
@@ -55,7 +56,7 @@ const UserDetailsModal: React.FC<UserDetailsModalProps> = ({
           <div className="space-y-5">
             <div className="flex items-center gap-4">
               <Avatar className="size-14">
-                <AvatarFallback className="bg-primary/10 text-lg text-primary">
+                <AvatarFallback className="bg-foreground text-lg font-bold text-background">
                   {getInitials(user.name, user.email)}
                 </AvatarFallback>
               </Avatar>
@@ -102,7 +103,7 @@ function ChangePassword() {
   if (done) {
     return (
       <p className="flex items-center gap-2 text-sm text-success" role="status">
-        <CheckCircle2 className="size-4" /> Your password was changed.
+        <CheckCircle2 className="size-4" /> Your password was changed. You are signed out everywhere else.
       </p>
     );
   }
@@ -121,7 +122,9 @@ function ChangePassword() {
     if (problem) return;
     setSaving(true);
     try {
-      await api.post("/users/me/password", { currentPassword: current, newPassword: next });
+      // Ends every other session of this account; this one goes on with a new token
+      const { data } = await api.post<{ access_token: string }>("/users/me/password", { currentPassword: current, newPassword: next });
+      setToken(data.access_token);
       setDone(true);
     } catch (err) {
       setError(errorMessage(err, "Could not change the password. Try again."));

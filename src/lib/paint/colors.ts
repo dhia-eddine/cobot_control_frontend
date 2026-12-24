@@ -52,3 +52,11 @@ export function looksLike(a: string, b: string): boolean {
   const [dr, dg, db] = x.map((v, i) => v - y[i]);
   return Math.sqrt((2 + m / 256) * dr * dr + 4 * dg * dg + (2 + (255 - m) / 256) * db * db) < 70;
 }
+
+const linear = (v: number) => (v / 255 <= 0.04045 ? v / 255 / 12.92 : ((v / 255 + 0.055) / 1.055) ** 2.4);
+/** Black or white, whichever is easier to read on this colour. */
+export function inkOn(hex: string): string {
+  const [r, g, b] = rgb(hex).map(linear);
+  const light = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  return 1.05 / (light + 0.05) >= (light + 0.05) / 0.05 ? "#ffffff" : "#0b1214";
+}

@@ -1,3 +1,4 @@
+import { Vector3 } from "three";
 import { armReaches, BASE_KEEP_OUT, rotationOf } from "../paint/reach";
 import type { Waypoint } from "./patterns";
 
@@ -18,6 +19,7 @@ export const SAFE_LIMITS = {
   warnSweepDeg: 180, // path swings more than half-way around the robot
   maxSweepDeg: 300, // almost a full turn: fails from most starting configurations
   windUpWarnDeg: 270, // robot already wound up before starting
+  tool: 0, // length of the tool on the flange (m); its tip must stay above the table
 };
 
 export const MOVE_SPEED = 0.08; // m/s - MoveL speed in rtde_control_loop.urp
@@ -44,7 +46,6 @@ export interface Analysis {
   issues: Issue[];
   pathLength: number; // m (waypoint to waypoint)
   approach: number | null; // m from current robot position to the first waypoint
-  durationS: number; // estimated, incl. approach
   bounds: { min: [number, number, number]; max: [number, number, number] } | null;
   /** How far the path swings around the robot base (deg), approach move included when known. */
   baseSweepDeg: number;
@@ -63,7 +64,7 @@ export function analyzeTrajectory(points: Waypoint[], robotTcp?: number[] | null
   const { maxStep } = L;
 
   if (points.length === 0) {
-    return { issues: [{ severity: "error", message: "Add at least one waypoint", indexes: [] }], pathLength: 0, approach: null, durationS: 0, bounds: null, baseSweepDeg: 0 };
+    return { issues: [{ severity: "error", message: "Add at least one waypoint", indexes: [] }], pathLength: 0, approach: null, bounds: null, baseSweepDeg: 0 };
   }
 
   points.forEach((p, i) => {
@@ -75,6 +76,9 @@ export function analyzeTrajectory(points: Waypoint[], robotTcp?: number[] | null
     if (!armReaches(p, rotationOf(p))) findings.push({ severity: "error", rule: "reach", index: i, text: "out of the arm's reach" });
     if (Math.hypot(p.x, p.y) < L.minRadius) findings.push({ severity: "error", rule: "base", index: i, text: `too close to the robot base (keep ≥ ${L.minRadius * 1000} mm horizontally)` });
     if (p.z < L.minZ) findings.push({ severity: "error", rule: "low", index: i, text: `below the table limit (Z ≥ ${L.minZ * 1000} mm)` });
+    else if (L.tool && p.z + L.tool * new Vector3(0, 0, 1).applyQuaternion(rotationOf(p)).z < -1e-6) {
+      findings.push({ severity: "error", rule: "tip", index: i, text: `the tip of the ${(L.tool * 1000).toFixed(0)} mm tool would be below the table` });
+    }
     if (p.z > L.maxZ) findings.push({ severity: "error", rule: "high", index: i, text: `too high (Z ≤ ${L.maxZ * 1000} mm)` });
   });
 
@@ -153,7 +157,6 @@ export function analyzeTrajectory(points: Waypoint[], robotTcp?: number[] | null
     issues: groupFindings(findings),
     pathLength,
     approach,
-    durationS: (pathLength + (approach ?? 0)) / MOVE_SPEED + points.length * 0.05,
     bounds: { min: [Math.min(...xs), Math.min(...ys), Math.min(...zs)], max: [Math.max(...xs), Math.max(...ys), Math.max(...zs)] },
     baseSweepDeg,
   };
